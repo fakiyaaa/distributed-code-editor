@@ -63,7 +63,7 @@ export default function FaultSimulator({ config, onChange }: FaultSimulatorProps
           <Slider
             label="Drop rate"
             value={config.dropRate}
-            min={0} max={0.5} step={0.05}
+            min={0} max={0.9} step={0.1}
             display={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => onChange({ ...config, dropRate: v })}
           />

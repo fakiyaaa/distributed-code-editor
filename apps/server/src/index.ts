@@ -1,3 +1,14 @@
+/**
+ * WebSocket collaboration server.
+ *
+ * Maintains per-room state: the set of connected clients, a monotonically
+ * increasing sequence counter, and a sliding window op log. When a client
+ * sends an edit, the server stamps it with the next sequence number and
+ * broadcasts it to all other clients in the room. Sequence numbers give
+ * clients a total order over operations so they can detect and buffer
+ * out-of-order delivery.
+ */
+
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
@@ -16,13 +27,29 @@ app.get('/health', (_req, res) => {
 
 interface ClientInfo { userName: string; roomId: string | null }
 
+// WeakMap keyed by WebSocket instance — when a socket is garbage collected
+// after closing, its entry is automatically released without manual cleanup.
 const clientInfo = new WeakMap<WebSocket, ClientInfo>();
-const rooms     = new Map<string, Set<WebSocket>>();
-const roomSeq   = new Map<string, number>();                    // per-room sequence counter
-const roomLog   = new Map<string, RemoteEditMessage[]>();       // per-room op log (last N ops)
 
+// Active rooms: roomId → set of connected sockets.
+const rooms = new Map<string, Set<WebSocket>>();
+
+// Monotonically increasing sequence counter per room.
+// Every edit increments this and the value is stamped onto the outgoing op.
+const roomSeq = new Map<string, number>();
+
+// Sliding window of the last MAX_LOG_SIZE ops per room, kept in arrival order.
+// Not currently used for replay but available for future catch-up on reconnect.
+const roomLog = new Map<string, RemoteEditMessage[]>();
+
+// Maximum number of ops retained in the per-room log before the oldest is dropped.
+// In-memory only — not persisted across server restarts.
 const MAX_LOG_SIZE = 100;
 
+/**
+ * Sends a serialised message to every open socket in the room.
+ * @param exclude - The sender's socket; omitted so they don't receive their own edit back.
+ */
 function broadcast(room: Set<WebSocket>, msg: ServerMessage, exclude?: WebSocket) {
   const payload = JSON.stringify(msg);
   room.forEach((ws) => {
@@ -30,6 +57,12 @@ function broadcast(room: Set<WebSocket>, msg: ServerMessage, exclude?: WebSocket
   });
 }
 
+/**
+ * Removes a client from their current room and notifies remaining members.
+ * Cleanup cascade: remove socket from room set → if room is now empty, delete
+ * all room state (rooms, roomSeq, roomLog); otherwise broadcast user_left so
+ * other clients update their user lists.
+ */
 function leaveRoom(ws: WebSocket) {
   const info = clientInfo.get(ws);
   if (!info?.roomId) return;
@@ -37,8 +70,13 @@ function leaveRoom(ws: WebSocket) {
   const room = rooms.get(info.roomId);
   if (room) {
     room.delete(ws);
-    if (room.size === 0) { rooms.delete(info.roomId); roomSeq.delete(info.roomId); roomLog.delete(info.roomId); }
-    else broadcast(room, { type: 'user_left', userName: info.userName });
+    if (room.size === 0) {
+      rooms.delete(info.roomId);
+      roomSeq.delete(info.roomId);
+      roomLog.delete(info.roomId);
+    } else {
+      broadcast(room, { type: 'user_left', userName: info.userName });
+    }
   }
   info.roomId = null;
 }
@@ -57,7 +95,9 @@ wss.on('connection', (ws) => {
       const msg: ClientMessage = JSON.parse(data.toString());
 
       if (msg.type === 'join') {
-        leaveRoom(ws);                                   // leave any previous room
+        // leaveRoom first so the same socket can switch rooms without leaking
+        // its old membership.
+        leaveRoom(ws);
         const info = clientInfo.get(ws)!;
         info.userName = msg.userName;
         info.roomId   = msg.roomId;
@@ -70,12 +110,14 @@ wss.on('connection', (ws) => {
         const room = rooms.get(msg.roomId)!;
         room.add(ws);
 
-        // tell the joiner who is already here and the current sequence number
+        // The joiner is already in the room Set, so users includes them.
+        // seqNum tells the client where the room's history stands so its
+        // out-of-order buffer ignores ops that arrived before it joined.
         const users  = [...room].map((c) => clientInfo.get(c)!.userName);
         const seqNum = roomSeq.get(msg.roomId) ?? 0;
         ws.send(JSON.stringify({ type: 'room_state', users, seqNum } satisfies ServerMessage));
 
-        // tell everyone else
+        // Notify existing members that a new user has arrived.
         broadcast(room, { type: 'user_joined', userName: msg.userName }, ws);
         console.log(`[room] ${msg.userName} joined ${msg.roomId}`);
       }
@@ -87,26 +129,42 @@ wss.on('connection', (ws) => {
         if (!info.roomId) return;
         const room = rooms.get(info.roomId);
         if (room) {
+          // Increment the room counter and stamp the op with the new sequence
+          // number, establishing a total order over all edits in this room.
           const seq = (roomSeq.get(info.roomId) ?? 0) + 1;
           roomSeq.set(info.roomId, seq);
-          const op: RemoteEditMessage = { type: 'remote_edit', content: msg.content, userName: info.userName, opId: msg.opId, seqNum: seq };
+          const op: RemoteEditMessage = {
+            type: 'remote_edit',
+            content:  msg.content,
+            userName: info.userName,
+            opId:     msg.opId,
+            seqNum:   seq,
+          };
 
+          // Sliding window log: oldest op is evicted once the cap is reached.
           const log = roomLog.get(info.roomId)!;
           log.push(op);
           if (log.length > MAX_LOG_SIZE) log.shift();
 
+          // Broadcast to all other clients — the sender already applied the
+          // edit locally and does not need it echoed back.
           broadcast(room, op, ws);
         }
       }
 
+      // Keepalive: some proxies and load balancers close idle WebSocket
+      // connections. Clients send ping periodically; server replies with pong
+      // to prove the connection is still alive.
       if (msg.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong' } satisfies ServerMessage));
       }
     } catch {
-      // ignore malformed messages
+      // Ignore malformed messages — don't crash the server on bad input.
     }
   });
 
+  // leaveRoom handles notifying other clients and cleaning up room state,
+  // so a normal disconnect is indistinguishable from an explicit leave.
   ws.on('close', (code) => {
     leaveRoom(ws);
     console.log(`[ws] client disconnected (code ${code})`);
