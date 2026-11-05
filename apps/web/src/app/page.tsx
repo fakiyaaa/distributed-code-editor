@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
 import { useRoom } from '@/hooks/useRoom';
@@ -29,10 +29,10 @@ console.log(greet("world"));
 
 export default function Home() {
   const [code, setCode] = useState(INITIAL_CODE);
-  const suppressRef     = useRef(false);
 
+  // Remote edits only update state. @monaco-editor/react mutes its own onChange
+  // while applying a new `value`, so they are never echoed back to the server.
   const { status, users, join, leave, sendEdit } = useRoom(WS_URL, (content) => {
-    suppressRef.current = true;
     setCode(content);
   });
 
@@ -40,7 +40,6 @@ export default function Home() {
 
   const handleEditorChange = (value: string) => {
     setCode(value);
-    if (suppressRef.current) { suppressRef.current = false; return; }
     faultySend(value);
   };
 
