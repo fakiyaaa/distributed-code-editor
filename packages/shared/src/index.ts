@@ -2,7 +2,8 @@
 // Both apps/server and apps/web import from here — changing a type
 // will surface type errors in both places immediately.
 
-// Placeholder interfaces for future persistence / user accounts
+// A connected user. `id` is assigned by the server per connection, so two
+// people with the same display name are still tracked separately.
 export interface User {
   id: string;
   name: string;
@@ -41,12 +42,12 @@ export type ClientMessage = JoinMessage | LeaveMessage | EditMessage | WsMessage
 
 export interface RoomStateMessage {
   type: 'room_state';
-  users: string[];  // everyone currently in the room, including the joiner
+  users: User[];    // everyone currently in the room, including the joiner
   seqNum: number;   // current sequence position — client starts its buffer here
 }
 
-export interface UserJoinedMessage { type: 'user_joined'; userName: string }
-export interface UserLeftMessage   { type: 'user_left';   userName: string }
+export interface UserJoinedMessage { type: 'user_joined'; user: User }
+export interface UserLeftMessage   { type: 'user_left';   userId: string }
 
 export interface RemoteEditMessage {
   type: 'remote_edit';

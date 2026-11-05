@@ -12,6 +12,7 @@
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
+import { randomUUID } from 'crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ClientMessage, RemoteEditMessage, ServerMessage } from '@dce/shared';
 
@@ -25,7 +26,8 @@ app.get('/health', (_req, res) => {
 
 // --- room state ---
 
-interface ClientInfo { userName: string; roomId: string | null }
+// `id` is unique per connection; names are display-only and may repeat.
+interface ClientInfo { id: string; userName: string; roomId: string | null }
 
 // WeakMap keyed by WebSocket instance — when a socket is garbage collected
 // after closing, its entry is automatically released without manual cleanup.
@@ -75,7 +77,7 @@ function leaveRoom(ws: WebSocket) {
       roomSeq.delete(info.roomId);
       roomLog.delete(info.roomId);
     } else {
-      broadcast(room, { type: 'user_left', userName: info.userName });
+      broadcast(room, { type: 'user_left', userId: info.id });
     }
   }
   info.roomId = null;
@@ -87,7 +89,7 @@ const httpServer = createServer(app);
 const wss = new WebSocketServer({ server: httpServer });
 
 wss.on('connection', (ws) => {
-  clientInfo.set(ws, { userName: '', roomId: null });
+  clientInfo.set(ws, { id: randomUUID(), userName: '', roomId: null });
   console.log('[ws] client connected');
 
   ws.on('message', (data) => {
@@ -113,12 +115,15 @@ wss.on('connection', (ws) => {
         // The joiner is already in the room Set, so users includes them.
         // seqNum tells the client where the room's history stands so its
         // out-of-order buffer ignores ops that arrived before it joined.
-        const users  = [...room].map((c) => clientInfo.get(c)!.userName);
+        const users  = [...room].map((c) => {
+          const { id, userName } = clientInfo.get(c)!;
+          return { id, name: userName };
+        });
         const seqNum = roomSeq.get(msg.roomId) ?? 0;
         ws.send(JSON.stringify({ type: 'room_state', users, seqNum } satisfies ServerMessage));
 
         // Notify existing members that a new user has arrived.
-        broadcast(room, { type: 'user_joined', userName: msg.userName }, ws);
+        broadcast(room, { type: 'user_joined', user: { id: info.id, name: msg.userName } }, ws);
         console.log(`[room] ${msg.userName} joined ${msg.roomId}`);
       }
 

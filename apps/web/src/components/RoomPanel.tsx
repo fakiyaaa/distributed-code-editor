@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { RoomStatus } from '@/hooks/useRoom';
 import type { FaultConfig } from '@/hooks/useFaultSimulator';
+import type { User } from '@dce/shared';
 import FaultSimulator from './FaultSimulator';
 
 const statusLabel: Record<RoomStatus, string> = {
@@ -14,7 +15,7 @@ const statusLabel: Record<RoomStatus, string> = {
 
 interface RoomPanelProps {
   status:        RoomStatus;
-  users:         string[];
+  users:         User[];
   onJoin:        (roomId: string, userName: string) => void;
   onLeave:       () => void;
   faultConfig:   FaultConfig;
@@ -75,7 +76,7 @@ export default function RoomPanel({ status, users, onJoin, onLeave, faultConfig,
               Users ({users.length})
             </p>
             {users.map((u) => (
-              <p key={u} className="truncate text-sm text-gray-200">{u}</p>
+              <p key={u.id} className="truncate text-sm text-gray-200">{u.name}</p>
             ))}
           </div>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, RemoteEditMessage, ServerMessage } from '@dce/shared';
+import type { ClientMessage, RemoteEditMessage, ServerMessage, User } from '@dce/shared';
 
 export type RoomStatus = 'idle' | 'connecting' | 'joined' | 'error';
 
@@ -19,7 +19,7 @@ export function useRoom(
   onRemoteEdit?: (content: string, from: string) => void,
 ) {
   const [status, setStatus] = useState<RoomStatus>('idle');
-  const [users,  setUsers]  = useState<string[]>([]);
+  const [users,  setUsers]  = useState<User[]>([]);
   const wsRef               = useRef<WebSocket | null>(null);
 
   // Stored in a ref so that handleRemoteEdit (memoised via useCallback) always
@@ -105,8 +105,9 @@ export function useRoom(
         setUsers(msg.users);
         setStatus('joined');
       }
-      if (msg.type === 'user_joined') setUsers((prev) => [...prev, msg.userName]);
-      if (msg.type === 'user_left')   setUsers((prev) => prev.filter((u) => u !== msg.userName));
+      if (msg.type === 'user_joined') setUsers((prev) => [...prev, msg.user]);
+      // Remove by connection id, not name — two users may share a display name.
+      if (msg.type === 'user_left')   setUsers((prev) => prev.filter((u) => u.id !== msg.userId));
       if (msg.type === 'remote_edit') handleRemoteEdit(msg);
     };
 
