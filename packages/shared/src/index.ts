@@ -63,3 +63,6 @@ export type ServerMessage =
   | UserLeftMessage
   | RemoteEditMessage
   | WsMessage;
+
+// CRDT implementation (runtime code, not just types)
+export * from './crdt';
