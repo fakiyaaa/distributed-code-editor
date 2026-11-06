@@ -21,3 +21,7 @@ npm-debug.log*
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+
+# compiled output must never sit next to TS sources (bundlers prefer .js over .ts)
+packages/*/src/**/*.js
+packages/*/src/**/*.js.map
