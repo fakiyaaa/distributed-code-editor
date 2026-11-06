@@ -1,20 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, RemoteEditMessage, ServerMessage, User } from '@dce/shared';
+import type { ClientMessage, Op, RemoteEditMessage, ServerMessage, User } from '@dce/shared';
 
 export type RoomStatus = 'idle' | 'connecting' | 'joined' | 'error';
 
 /**
- * Manages the WebSocket connection to the collaboration server.
+ * Manages the WebSocket connection to the collaboration server and relays
+ * CRDT ops between the local document and the room.
  *
  * @param wsUrl - WebSocket server URL (e.g. ws://localhost:3001)
- * @param onRemoteEdit - Called with each remote document snapshot and the sender's name.
+ * @param onRemoteEdit - Called with each batch of remote CRDT ops and the sender's name.
  * @returns status, current user list, and functions to join, leave, and send edits.
  */
 export function useRoom(
   wsUrl: string,
-  onRemoteEdit?: (content: string, from: string) => void,
+  onRemoteEdit?: (ops: Op[], from: string) => void,
 ) {
   const [status, setStatus] = useState<RoomStatus>('idle');
   const [users,  setUsers]  = useState<User[]>([]);
@@ -26,17 +27,18 @@ export function useRoom(
   const onRemoteEditRef     = useRef(onRemoteEdit);
   onRemoteEditRef.current   = onRemoteEdit;
 
-  // Highest server sequence number seen. No longer used to gate delivery:
-  // the sender never received its own seq numbers, so gating stalled every
-  // client that had typed. Kept for catch-up after gaps or reconnects.
+  // Highest server sequence number seen. Not used to gate delivery: the CRDT
+  // merges ops in any order and buffers ones whose dependency is missing.
+  // Kept for catch-up after gaps or reconnects (Step 3).
   const latestSeq = useRef<number>(0);
 
   /**
-   * Entry point for every incoming remote_edit.
+   * Entry point for every incoming remote_edit. Passes the ops straight to the
+   * CRDT — duplicates and out-of-order arrivals are safe there.
    */
   const handleRemoteEdit = useCallback((op: RemoteEditMessage) => {
     latestSeq.current = Math.max(latestSeq.current, op.seqNum);
-    onRemoteEditRef.current?.(op.content, op.userName);
+    onRemoteEditRef.current?.(op.ops, op.userName);
   }, []);
 
   /**
@@ -79,15 +81,15 @@ export function useRoom(
   }, []);
 
   /**
-   * Sends a full document snapshot to the server.
+   * Sends a batch of CRDT ops to the server.
    * opId is a client-generated batch ID; the server will use it to discard
    * duplicates once acknowledgements are added (Step 2).
    */
-  const sendEdit = useCallback((content: string) => {
+  const sendEdit = useCallback((ops: Op[]) => {
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) {
       const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      ws.send(JSON.stringify({ type: 'edit', content, opId } satisfies ClientMessage));
+      ws.send(JSON.stringify({ type: 'edit', ops, opId } satisfies ClientMessage));
     }
   }, []);
 

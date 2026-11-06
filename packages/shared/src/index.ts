@@ -1,3 +1,5 @@
+import type { Op } from './crdt';
+
 // Message protocol for the distributed code editor.
 // Both apps/server and apps/web import from here — changing a type
 // will surface type errors in both places immediately.
@@ -31,8 +33,8 @@ export interface LeaveMessage { type: 'leave' }
 
 export interface EditMessage {
   type: 'edit';
-  content: string;  // full document snapshot (not a diff)
-  opId: string;     // client-generated ID, used for duplicate detection
+  ops: Op[];        // CRDT operations produced by one local editor change
+  opId: string;     // client-generated batch ID (server de-duplication: Step 2)
 }
 
 // Discriminated union — narrow with msg.type === '...'
@@ -43,7 +45,7 @@ export type ClientMessage = JoinMessage | LeaveMessage | EditMessage | WsMessage
 export interface RoomStateMessage {
   type: 'room_state';
   users: User[];    // everyone currently in the room, including the joiner
-  seqNum: number;   // current sequence position — client starts its buffer here
+  seqNum: number;   // current sequence position in the room
 }
 
 export interface UserJoinedMessage { type: 'user_joined'; user: User }
@@ -51,7 +53,7 @@ export interface UserLeftMessage   { type: 'user_left';   userId: string }
 
 export interface RemoteEditMessage {
   type: 'remote_edit';
-  content: string;   // full document snapshot from the sending client
+  ops: Op[];         // CRDT operations from the sending client
   userName: string;  // who sent it
   opId: string;      // matches the originating EditMessage
   seqNum: number;    // server-assigned, monotonically increasing per room

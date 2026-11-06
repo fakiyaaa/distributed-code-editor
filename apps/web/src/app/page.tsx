@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef } from 'react';
 import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
 import { useRoom } from '@/hooks/useRoom';
 import { useFaultSimulator } from '@/hooks/useFaultSimulator';
+import { RGADoc, type EditorChange } from '@dce/shared';
 
 const CodeEditor = dynamic(() => import('@/components/CodeEditor'), {
   ssr: false,
@@ -18,7 +19,7 @@ const CodeEditor = dynamic(() => import('@/components/CodeEditor'), {
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:3001';
 
 const INITIAL_CODE = `// Distributed Code Editor
-// Collaborative editing coming soon.
+// Collaborative editing powered by an RGA CRDT.
 
 function greet(name: string): string {
   return \`Hello, \${name}!\`;
@@ -28,20 +29,25 @@ console.log(greet("world"));
 `;
 
 export default function Home() {
-  const [code, setCode] = useState(INITIAL_CODE);
+  // This tab's replica of the document. Every tab seeds INITIAL_CODE with the
+  // same reserved ids, so the starting text merges instead of duplicating.
+  // The site id is random per tab and keeps ids unique across replicas.
+  const docRef = useRef<RGADoc | null>(null);
+  if (!docRef.current) {
+    const siteId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    docRef.current = new RGADoc(siteId, INITIAL_CODE);
+  }
+  const doc = docRef.current;
 
-  // Remote edits only update state. @monaco-editor/react mutes its own onChange
-  // while applying a new `value`, so they are never echoed back to the server.
-  const { status, users, join, leave, sendEdit } = useRoom(WS_URL, (content) => {
-    setCode(content);
+  // Set by CodeEditor once Monaco is mounted; replays CRDT changes into it.
+  const applyToEditorRef = useRef<((changes: EditorChange[]) => void) | null>(null);
+
+  const { status, users, join, leave, sendEdit } = useRoom(WS_URL, (ops) => {
+    const changes = doc.applyRemote(ops);
+    applyToEditorRef.current?.(changes);
   });
 
   const { faultySend, config, setConfig } = useFaultSimulator(sendEdit);
-
-  const handleEditorChange = (value: string) => {
-    setCode(value);
-    faultySend(value);
-  };
 
   return (
     <div className="flex h-screen flex-col bg-gray-900 text-white">
@@ -52,7 +58,11 @@ export default function Home() {
       </header>
       <div className="flex flex-1 overflow-hidden">
         <main className="flex-1 overflow-hidden">
-          <CodeEditor value={code} onChange={handleEditorChange} />
+          <CodeEditor
+            doc={doc}
+            onLocalOps={faultySend}
+            onReady={(apply) => { applyToEditorRef.current = apply; }}
+          />
         </main>
         <RoomPanel
           status={status}

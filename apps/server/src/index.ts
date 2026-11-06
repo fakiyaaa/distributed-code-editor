@@ -3,10 +3,10 @@
  *
  * Maintains per-room state: the set of connected clients, a monotonically
  * increasing sequence counter, and a sliding window op log. When a client
- * sends an edit, the server stamps it with the next sequence number and
- * broadcasts it to all other clients in the room. Sequence numbers give
- * clients a total order over operations so they can detect and buffer
- * out-of-order delivery.
+ * sends a batch of CRDT ops, the server stamps it with the next sequence
+ * number and broadcasts it to all other clients in the room. Ordering and
+ * merging are handled by the CRDT on each client; sequence numbers record
+ * the room's history position for catch-up.
  */
 
 import express from 'express';
@@ -113,8 +113,7 @@ wss.on('connection', (ws) => {
         room.add(ws);
 
         // The joiner is already in the room Set, so users includes them.
-        // seqNum tells the client where the room's history stands so its
-        // out-of-order buffer ignores ops that arrived before it joined.
+        // seqNum tells the client where the room's history stands.
         const users  = [...room].map((c) => {
           const { id, userName } = clientInfo.get(c)!;
           return { id, name: userName };
@@ -140,7 +139,7 @@ wss.on('connection', (ws) => {
           roomSeq.set(info.roomId, seq);
           const op: RemoteEditMessage = {
             type: 'remote_edit',
-            content:  msg.content,
+            ops:      msg.ops,
             userName: info.userName,
             opId:     msg.opId,
             seqNum:   seq,
