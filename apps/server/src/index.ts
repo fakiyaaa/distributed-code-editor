@@ -44,6 +44,12 @@ const roomSeq = new Map<string, number>();
 // Not currently used for replay but available for future catch-up on reconnect.
 const roomLog = new Map<string, RemoteEditMessage[]>();
 
+// opId → seqNum for recently sequenced batches, per room. Clients resend
+// unacked batches, so the same opId can arrive several times; only the first
+// is sequenced and broadcast, later copies are just re-acked.
+const roomSeen = new Map<string, Map<string, number>>();
+const MAX_SEEN = 1000;
+
 // Maximum number of ops retained in the per-room log before the oldest is dropped.
 // In-memory only — not persisted across server restarts.
 const MAX_LOG_SIZE = 100;
@@ -76,6 +82,7 @@ function leaveRoom(ws: WebSocket) {
       rooms.delete(info.roomId);
       roomSeq.delete(info.roomId);
       roomLog.delete(info.roomId);
+      roomSeen.delete(info.roomId);
     } else {
       broadcast(room, { type: 'user_left', userId: info.id });
     }
@@ -108,6 +115,7 @@ wss.on('connection', (ws) => {
           rooms.set(msg.roomId, new Set());
           roomSeq.set(msg.roomId, 0);
           roomLog.set(msg.roomId, []);
+          roomSeen.set(msg.roomId, new Map());
         }
         const room = rooms.get(msg.roomId)!;
         room.add(ws);
@@ -133,6 +141,15 @@ wss.on('connection', (ws) => {
         if (!info.roomId) return;
         const room = rooms.get(info.roomId);
         if (room) {
+          const seen = roomSeen.get(info.roomId)!;
+          const prior = seen.get(msg.opId);
+          if (prior !== undefined) {
+            // Duplicate (a resend whose ack was lost, or a network duplicate):
+            // don't sequence or broadcast again, just re-acknowledge.
+            ws.send(JSON.stringify({ type: 'ack', opId: msg.opId, seqNum: prior } satisfies ServerMessage));
+            return;
+          }
+
           // Increment the room counter and stamp the op with the new sequence
           // number, establishing a total order over all edits in this room.
           const seq = (roomSeq.get(info.roomId) ?? 0) + 1;
@@ -153,6 +170,12 @@ wss.on('connection', (ws) => {
           // Broadcast to all other clients — the sender already applied the
           // edit locally and does not need it echoed back.
           broadcast(room, op, ws);
+
+          // Remember the opId (bounded: Map keeps insertion order, evict oldest)
+          // and acknowledge so the sender can drop it from its outbox.
+          seen.set(msg.opId, seq);
+          if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
+          ws.send(JSON.stringify({ type: 'ack', opId: msg.opId, seqNum: seq } satisfies ServerMessage));
         }
       }
 

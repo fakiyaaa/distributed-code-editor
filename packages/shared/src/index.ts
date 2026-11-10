@@ -34,7 +34,7 @@ export interface LeaveMessage { type: 'leave' }
 export interface EditMessage {
   type: 'edit';
   ops: Op[];        // CRDT operations produced by one local editor change
-  opId: string;     // client-generated batch ID (server de-duplication: Step 2)
+  opId: string;     // client-generated batch ID; resends reuse it so the server can de-duplicate
 }
 
 // Discriminated union — narrow with msg.type === '...'
@@ -59,8 +59,17 @@ export interface RemoteEditMessage {
   seqNum: number;    // server-assigned, monotonically increasing per room
 }
 
+// Sent only to the editor's sender once the batch is sequenced (or was
+// already sequenced — duplicates are re-acked with their original seqNum).
+export interface AckMessage {
+  type: 'ack';
+  opId: string;
+  seqNum: number;
+}
+
 export type ServerMessage =
   | RoomStateMessage
+  | AckMessage
   | UserJoinedMessage
   | UserLeftMessage
   | RemoteEditMessage
