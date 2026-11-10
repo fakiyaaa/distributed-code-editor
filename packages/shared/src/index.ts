@@ -77,3 +77,4 @@ export type ServerMessage =
 
 // CRDT implementation (runtime code, not just types)
 export * from './crdt';
+export * from './outbox';
