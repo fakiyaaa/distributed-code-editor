@@ -42,12 +42,14 @@ export default function Home() {
   // Set by CodeEditor once Monaco is mounted; replays CRDT changes into it.
   const applyToEditorRef = useRef<((changes: EditorChange[]) => void) | null>(null);
 
-  const { status, users, join, leave, sendEdit } = useRoom(WS_URL, (ops) => {
+  // Faults are injected at the socket inside useRoom, beneath the outbox, so
+  // dropped edits are recovered by retransmission.
+  const { injectFault, config, setConfig } = useFaultSimulator();
+
+  const { status, users, unsent, join, leave, sendEdit } = useRoom(WS_URL, (ops) => {
     const changes = doc.applyRemote(ops);
     applyToEditorRef.current?.(changes);
-  });
-
-  const { faultySend, config, setConfig } = useFaultSimulator(sendEdit);
+  }, injectFault);
 
   return (
     <div className="flex h-screen flex-col bg-gray-900 text-white">
@@ -60,13 +62,14 @@ export default function Home() {
         <main className="flex-1 overflow-hidden">
           <CodeEditor
             doc={doc}
-            onLocalOps={faultySend}
+            onLocalOps={sendEdit}
             onReady={(apply) => { applyToEditorRef.current = apply; }}
           />
         </main>
         <RoomPanel
           status={status}
           users={users}
+          unsent={unsent}
           onJoin={join}
           onLeave={leave}
           faultConfig={config}

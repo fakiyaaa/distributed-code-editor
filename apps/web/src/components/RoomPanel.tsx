@@ -16,13 +16,14 @@ const statusLabel: Record<RoomStatus, string> = {
 interface RoomPanelProps {
   status:        RoomStatus;
   users:         User[];
+  unsent:        number;           // edit batches not yet acknowledged by the server
   onJoin:        (roomId: string, userName: string) => void;
   onLeave:       () => void;
   faultConfig:   FaultConfig;
   onFaultChange: (config: FaultConfig) => void;
 }
 
-export default function RoomPanel({ status, users, onJoin, onLeave, faultConfig, onFaultChange }: RoomPanelProps) {
+export default function RoomPanel({ status, users, unsent, onJoin, onLeave, faultConfig, onFaultChange }: RoomPanelProps) {
   const [roomId,   setRoomId]   = useState('');
   const [userName, setUserName] = useState('');
 
@@ -69,6 +70,9 @@ export default function RoomPanel({ status, users, onJoin, onLeave, faultConfig,
               <span className="font-medium text-white">{roomId}</span>
             </p>
             <p className="text-xs text-green-400">{statusLabel[status]}</p>
+            <p className={`text-xs ${unsent > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
+              Unsent edits: {unsent}
+            </p>
           </div>
 
           <div className="flex flex-col gap-1">

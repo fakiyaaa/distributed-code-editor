@@ -11,32 +11,32 @@ export interface FaultConfig {
 const DEFAULT_CONFIG: FaultConfig = { latencyMs: 0, dropRate: 0, dupRate: 0 };
 
 /**
- * Wraps sendEdit with configurable network fault injection for testing purposes.
- * Each call to faultySend may be silently dropped, delayed, or duplicated
- * according to the current FaultConfig, simulating real-world network conditions.
+ * Configurable network fault injection for outgoing edits.
  *
- * @param sendEdit - The underlying send function from useRoom.
- * @returns faultySend (the wrapped sender), config (current fault settings),
- *   and setConfig (updates the fault settings).
+ * Returns `injectFault`, which useRoom calls around every edit it puts on the
+ * wire — first sends and outbox retries alike — so a dropped message is
+ * recovered by retransmission exactly as it would be on a real lossy link.
+ *
+ * @returns injectFault (wraps a send), config, and setConfig.
  */
-export function useFaultSimulator<T>(sendEdit: (payload: T) => void) {
+export function useFaultSimulator() {
   const [config, setConfig] = useState<FaultConfig>(DEFAULT_CONFIG);
   const configRef           = useRef<FaultConfig>(config);
   configRef.current         = config;   // always up-to-date inside callbacks
 
-  const faultySend = useCallback((payload: T) => {
+  const injectFault = useCallback((send: () => void) => {
     const { latencyMs, dropRate, dupRate } = configRef.current;
 
     if (Math.random() < dropRate) return;   // drop
 
     const doSend = () => {
-      sendEdit(payload);
-      if (Math.random() < dupRate) sendEdit(payload);   // duplicate
+      send();
+      if (Math.random() < dupRate) send();  // duplicate
     };
 
     if (latencyMs > 0) setTimeout(doSend, latencyMs);
     else doSend();
-  }, [sendEdit]);
+  }, []);
 
-  return { faultySend, config, setConfig };
+  return { injectFault, config, setConfig };
 }
