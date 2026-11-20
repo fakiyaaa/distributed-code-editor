@@ -66,11 +66,13 @@ export class RGADoc {
    * with applyRemote merges into any replica — nothing local is overwritten —
    * so it serves both late joiners and clients that fell too far behind.
    * Document order guarantees each anchor precedes the chars that use it.
+   * Pending ops are included too: they were already received (and broadcast)
+   * but wait on a dependency, and the receiver must hold them the same way.
    */
   snapshot(): Op[] {
     const ops: Op[] = this.nodes.map((n) => ({ type: 'insert', id: n.id, after: n.after, value: n.value }));
     for (const n of this.nodes) if (n.deleted) ops.push({ type: 'delete', id: n.id });
-    return ops;
+    return ops.concat(this.pending);
   }
 
   /** Number of ops waiting for a missing dependency (useful for debugging/tests). */

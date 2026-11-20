@@ -98,6 +98,18 @@ test('snapshot merges with unsynced local edits instead of overwriting', () => {
   assert.equal(late.toString(), server.toString());
 });
 
+test('snapshot carries ops still waiting on a dependency', () => {
+  const a = new RGADoc('a', SEED);
+  const first = a.localInsert(5, 'X');
+  const second = a.localInsert(6, 'Y');           // anchored on X
+  const server = new RGADoc('server', SEED);
+  server.applyRemote(second);                     // X was lost; Y waits
+  const late = new RGADoc('late', SEED);
+  late.applyRemote(server.snapshot());            // joins now
+  late.applyRemote(first);                        // X finally arrives
+  assert.equal(late.toString(), 'helloXY');
+});
+
 // ---- randomized convergence ------------------------------------------------
 
 /** Small seeded PRNG so failures are reproducible. */
