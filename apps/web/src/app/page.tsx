@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
 import { useRoom } from '@/hooks/useRoom';
 import { useFaultSimulator } from '@/hooks/useFaultSimulator';
-import { RGADoc, type EditorChange } from '@dce/shared';
+import { RGADoc, SEED_TEXT, type EditorChange } from '@dce/shared';
 
 const CodeEditor = dynamic(() => import('@/components/CodeEditor'), {
   ssr: false,
@@ -18,24 +18,14 @@ const CodeEditor = dynamic(() => import('@/components/CodeEditor'), {
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:3001';
 
-const INITIAL_CODE = `// Distributed Code Editor
-// Collaborative editing powered by an RGA CRDT.
-
-function greet(name: string): string {
-  return \`Hello, \${name}!\`;
-}
-
-console.log(greet("world"));
-`;
-
 export default function Home() {
-  // This tab's replica of the document. Every tab seeds INITIAL_CODE with the
-  // same reserved ids, so the starting text merges instead of duplicating.
+  // This tab's replica of the document. Every replica (tabs, server, bots)
+  // seeds SEED_TEXT with the same reserved ids, so it merges instead of duplicating.
   // The site id is random per tab and keeps ids unique across replicas.
   const docRef = useRef<RGADoc | null>(null);
   if (!docRef.current) {
     const siteId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    docRef.current = new RGADoc(siteId, INITIAL_CODE);
+    docRef.current = new RGADoc(siteId, SEED_TEXT);
   }
   const doc = docRef.current;
 
