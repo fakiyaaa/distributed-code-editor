@@ -95,3 +95,4 @@ export type ServerMessage =
 export * from './crdt';
 export * from './outbox';
 export * from './seed';
+export * from './seq-tracker';
