@@ -23,7 +23,7 @@ export type EditorChange =
   | { kind: 'insert'; index: number; text: string }
   | { kind: 'delete'; index: number; length: number };
 
-interface Node { id: CharId; value: string; deleted: boolean }
+interface Node { id: CharId; value: string; after: CharId | null; deleted: boolean }
 
 /** Site id used for the shared starting text, so every replica seeds identical ids. */
 export const SEED_SITE = 'seed';
@@ -58,6 +58,19 @@ export class RGADoc {
     let s = '';
     for (const n of this.nodes) if (!n.deleted) s += n.value;
     return s;
+  }
+
+  /**
+   * The full replica state as ops: every character (tombstones included) as
+   * an insert in document order, then a delete for each tombstone. Applying it
+   * with applyRemote merges into any replica — nothing local is overwritten —
+   * so it serves both late joiners and clients that fell too far behind.
+   * Document order guarantees each anchor precedes the chars that use it.
+   */
+  snapshot(): Op[] {
+    const ops: Op[] = this.nodes.map((n) => ({ type: 'insert', id: n.id, after: n.after, value: n.value }));
+    for (const n of this.nodes) if (n.deleted) ops.push({ type: 'delete', id: n.id });
+    return ops;
   }
 
   /** Number of ops waiting for a missing dependency (useful for debugging/tests). */
@@ -157,7 +170,7 @@ export class RGADoc {
     let pos = op.after === null ? 0 : this.nodes.indexOf(this.byId.get(key(op.after))!) + 1;
     while (pos < this.nodes.length && compareIds(this.nodes[pos].id, op.id) > 0) pos++;
 
-    const node: Node = { id: op.id, value: op.value, deleted: false };
+    const node: Node = { id: op.id, value: op.value, after: op.after, deleted: false };
     this.nodes.splice(pos, 0, node);
     this.byId.set(key(op.id), node);
     return { kind: 'insert', index: this.visibleIndexOf(node), text: op.value };

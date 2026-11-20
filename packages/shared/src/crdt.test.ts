@@ -75,6 +75,29 @@ test('editor changes replay to the same text', () => {
   assert.equal(mirror, b.toString());
 });
 
+test('snapshot rebuilds the document on a fresh replica', () => {
+  const a = new RGADoc('a', SEED);
+  const b = new RGADoc('b', SEED);
+  a.applyRemote(b.localInsert(5, ' there'));
+  a.localDelete(0, 1);
+  a.localInsert(0, 'J');
+  const fresh = new RGADoc('c', SEED);
+  fresh.applyRemote(a.snapshot());
+  assert.equal(fresh.toString(), a.toString());
+  assert.equal(fresh.pendingCount, 0);
+});
+
+test('snapshot merges with unsynced local edits instead of overwriting', () => {
+  const server = new RGADoc('server', SEED);
+  server.applyRemote(new RGADoc('b', SEED).localInsert(0, '>> '));
+  const late = new RGADoc('late', SEED);
+  const mine = late.localInsert(5, '!');         // typed before catching up
+  late.applyRemote(server.snapshot());
+  server.applyRemote(mine);
+  assert.equal(late.toString(), '>> hello!');
+  assert.equal(late.toString(), server.toString());
+});
+
 // ---- randomized convergence ------------------------------------------------
 
 /** Small seeded PRNG so failures are reproducible. */
