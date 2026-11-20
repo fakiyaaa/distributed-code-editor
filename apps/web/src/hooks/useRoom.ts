@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outbox, type ClientMessage, type Op, type RemoteEditMessage, type ServerMessage, type User } from '@dce/shared';
+import { Outbox, SeqTracker, type ClientMessage, type Op, type ServerMessage, type User } from '@dce/shared';
 
 export type RoomStatus = 'idle' | 'connecting' | 'joined' | 'error';
 
-/** Wraps a network send; may drop, delay or duplicate it (see useFaultSimulator). */
+/** Wraps a network send or receive; may drop, delay or duplicate it (see useFaultSimulator). */
 export type FaultInjector = (send: () => void) => void;
 
-// How often the outbox is checked for batches due to be (re)sent.
+// How often the outbox and the sequence tracker are checked.
 const RETRY_TICK_MS = 250;
+// Heartbeat interval; each pong reports the room's latest seqNum.
+const HEARTBEAT_MS = 2000;
 
 /**
  * Manages the WebSocket connection to the collaboration server and relays
@@ -17,10 +19,13 @@ const RETRY_TICK_MS = 250;
  *
  * Outgoing edits go through an outbox: each batch is re-sent with backoff
  * until the server acks its opId, so edits survive message loss.
+ * Incoming edits are tracked by seqNum: a gap that persists (or a heartbeat
+ * showing the server ahead) triggers a sync_request, so missed edits are
+ * recovered too. Joining applies the server's snapshot of the document.
  *
  * @param wsUrl - WebSocket server URL (e.g. ws://localhost:3001)
  * @param onRemoteEdit - Called with each batch of remote CRDT ops and the sender's name.
- * @param injectFault - Optional fault injector applied to every edit put on the wire.
+ * @param injectFault - Optional fault injector applied to messages in both directions.
  * @returns status, user list, unsent batch count, and join/leave/sendEdit.
  */
 export function useRoom(
@@ -43,36 +48,54 @@ export function useRoom(
   // Unacknowledged edit batches. Survives leave/rejoin, so nothing typed is lost.
   const outbox = useRef(new Outbox());
 
-  // Highest server sequence number seen. Not used to gate delivery: the CRDT
-  // merges ops in any order and buffers ones whose dependency is missing.
-  // Kept for catch-up after gaps or reconnects (Step 3).
-  const latestSeq = useRef<number>(0);
+  // Which seqNums we have; detects missed edits. Ordering itself is the
+  // CRDT's job — it merges ops in any order and ignores duplicates.
+  const tracker = useRef(new SeqTracker());
 
-  /** Sends every outbox batch that is due, through the fault injector. */
-  const flush = useCallback(() => {
+  /** Sends a message after joining, through the fault injector. */
+  const sendFaulty = useCallback((msg: ClientMessage) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN || !joinedRef.current) return;
-    for (const { opId, ops } of outbox.current.takeDue(Date.now())) {
-      const payload = JSON.stringify({ type: 'edit', ops, opId } satisfies ClientMessage);
-      // The socket may have closed by the time a delayed send fires.
-      const send = () => { if (ws.readyState === WebSocket.OPEN) ws.send(payload); };
-      (injectFaultRef.current ?? ((s) => s()))(send);
-    }
+    const payload = JSON.stringify(msg);
+    // The socket may have closed by the time a delayed send fires.
+    const send = () => { if (ws.readyState === WebSocket.OPEN) ws.send(payload); };
+    (injectFaultRef.current ?? ((s) => s()))(send);
   }, []);
 
-  // Retry timer: resends unacked batches whose backoff has expired.
-  useEffect(() => {
-    const t = setInterval(flush, RETRY_TICK_MS);
-    return () => clearInterval(t);
-  }, [flush]);
+  /** Sends due outbox batches and, if we've fallen behind, a sync request. */
+  const flush = useCallback(() => {
+    if (!joinedRef.current) return;
+    const now = Date.now();
+    for (const { opId, ops } of outbox.current.takeDue(now)) sendFaulty({ type: 'edit', ops, opId });
+    if (tracker.current.shouldRequestSync(now)) {
+      sendFaulty({ type: 'sync_request', fromSeq: tracker.current.contiguous });
+    }
+  }, [sendFaulty]);
 
-  /**
-   * Entry point for every incoming remote_edit. Passes the ops straight to the
-   * CRDT — duplicates and out-of-order arrivals are safe there.
-   */
-  const handleRemoteEdit = useCallback((op: RemoteEditMessage) => {
-    latestSeq.current = Math.max(latestSeq.current, op.seqNum);
-    onRemoteEditRef.current?.(op.ops, op.userName);
+  // Retry timer and heartbeat.
+  useEffect(() => {
+    const retry = setInterval(flush, RETRY_TICK_MS);
+    const beat  = setInterval(() => sendFaulty({ type: 'ping' }), HEARTBEAT_MS);
+    return () => { clearInterval(retry); clearInterval(beat); };
+  }, [flush, sendFaulty]);
+
+  /** Handles messages that carry document data (subject to incoming faults). */
+  const handleData = useCallback((msg: ServerMessage) => {
+    const now = Date.now();
+    if (msg.type === 'remote_edit') {
+      onRemoteEditRef.current?.(msg.ops, msg.userName);
+      tracker.current.observe(msg.seqNum, now);
+    }
+    if (msg.type === 'ack') {
+      outbox.current.ack(msg.opId);
+      setUnsent(outbox.current.size);
+      tracker.current.observe(msg.seqNum, now);
+    }
+    if (msg.type === 'sync_response') {
+      onRemoteEditRef.current?.(msg.ops, '');
+      tracker.current.coveredUpTo(msg.seqNum, now);
+    }
+    if (msg.type === 'pong') tracker.current.heardOf(msg.seqNum, now);
   }, []);
 
   /**
@@ -95,7 +118,9 @@ export function useRoom(
       const msg: ServerMessage = JSON.parse(event.data as string);
 
       if (msg.type === 'room_state') {
-        latestSeq.current = msg.seqNum;
+        // Merge the server's document (CRDT merge — local edits are kept).
+        onRemoteEditRef.current?.(msg.snapshot, '');
+        tracker.current.reset(msg.seqNum);
         setUsers(msg.users);
         setStatus('joined');
         // Send anything typed before joining (or left unacked last session) now.
@@ -103,15 +128,13 @@ export function useRoom(
         outbox.current.resetTimers(Date.now());
         flush();
       }
-      if (msg.type === 'ack') {
-        latestSeq.current = Math.max(latestSeq.current, msg.seqNum);
-        outbox.current.ack(msg.opId);
-        setUnsent(outbox.current.size);
-      }
       if (msg.type === 'user_joined') setUsers((prev) => [...prev, msg.user]);
       // Remove by connection id, not name — two users may share a display name.
       if (msg.type === 'user_left')   setUsers((prev) => prev.filter((u) => u.id !== msg.userId));
-      if (msg.type === 'remote_edit') handleRemoteEdit(msg);
+      if (msg.type === 'remote_edit' || msg.type === 'ack' ||
+          msg.type === 'sync_response' || msg.type === 'pong') {
+        (injectFaultRef.current ?? ((h) => h()))(() => handleData(msg));
+      }
     };
 
     ws.onclose = () => {
@@ -121,7 +144,7 @@ export function useRoom(
       setUsers([]);
     };
     ws.onerror = () => setStatus('error');
-  }, [wsUrl, handleRemoteEdit, flush]);
+  }, [wsUrl, handleData, flush]);
 
   const leave = useCallback(() => {
     if (!wsRef.current) return;

@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 export interface FaultConfig {
-  latencyMs: number;   // artificial delay added to every outgoing message (0–2000 ms)
+  latencyMs: number;   // artificial delay added to every message (0–2000 ms)
   dropRate:  number;   // probability a message is silently dropped  (0–0.9)
   dupRate:   number;   // probability a message is sent a second time (0–0.3)
 }
@@ -11,11 +11,12 @@ export interface FaultConfig {
 const DEFAULT_CONFIG: FaultConfig = { latencyMs: 0, dropRate: 0, dupRate: 0 };
 
 /**
- * Configurable network fault injection for outgoing edits.
+ * Configurable network fault injection, applied in both directions.
  *
- * Returns `injectFault`, which useRoom calls around every edit it puts on the
- * wire — first sends and outbox retries alike — so a dropped message is
- * recovered by retransmission exactly as it would be on a real lossy link.
+ * Returns `injectFault`, which useRoom calls around every message it sends
+ * after joining (edits, retries, sync requests, pings) and every data message
+ * it receives (remote edits, acks, sync responses, pongs). Lost outgoing edits
+ * are recovered by retransmission; lost incoming ones by catch-up sync.
  *
  * @returns injectFault (wraps a send), config, and setConfig.
  */

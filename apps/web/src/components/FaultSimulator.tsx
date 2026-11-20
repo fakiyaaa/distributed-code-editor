@@ -53,6 +53,7 @@ export default function FaultSimulator({ config, onChange }: FaultSimulatorProps
 
       {open && (
         <div className="mt-3 flex flex-col gap-3">
+          <p className="text-xs text-gray-500">Applied to messages sent and received.</p>
           <Slider
             label="Latency"
             value={config.latencyMs}
