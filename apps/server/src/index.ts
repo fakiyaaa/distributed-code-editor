@@ -7,6 +7,10 @@
  * number and broadcasts it to all other clients in the room. Ordering and
  * merging are handled by the CRDT on each client; sequence numbers record
  * the room's history position for catch-up.
+ *
+ * The server also keeps its own CRDT replica of each room's document, so it
+ * can hand the full document to late joiners and to clients whose missed
+ * edits have already rolled out of the op log.
  */
 
 import express from 'express';
@@ -14,7 +18,7 @@ import cors from 'cors';
 import { createServer } from 'http';
 import { randomUUID } from 'crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { ClientMessage, RemoteEditMessage, ServerMessage } from '@dce/shared';
+import { RGADoc, SEED_TEXT, type ClientMessage, type RemoteEditMessage, type ServerMessage } from '@dce/shared';
 
 const app = express();
 app.use(cors());
@@ -33,7 +37,9 @@ interface ClientInfo { id: string; userName: string; roomId: string | null }
 // after closing, its entry is automatically released without manual cleanup.
 const clientInfo = new WeakMap<WebSocket, ClientInfo>();
 
-// Active rooms: roomId → set of connected sockets.
+// Active rooms: roomId → set of connected sockets. The per-room document
+// state below outlives membership: if everyone drops and reconnects, the
+// document is still here. In-memory only — lost on server restart.
 const rooms = new Map<string, Set<WebSocket>>();
 
 // Monotonically increasing sequence counter per room.
@@ -41,7 +47,7 @@ const rooms = new Map<string, Set<WebSocket>>();
 const roomSeq = new Map<string, number>();
 
 // Sliding window of the last MAX_LOG_SIZE ops per room, kept in arrival order.
-// Not currently used for replay but available for future catch-up on reconnect.
+// Answers sync_request cheaply when the client is only slightly behind.
 const roomLog = new Map<string, RemoteEditMessage[]>();
 
 // opId → seqNum for recently sequenced batches, per room. Clients resend
@@ -49,6 +55,10 @@ const roomLog = new Map<string, RemoteEditMessage[]>();
 // is sequenced and broadcast, later copies are just re-acked.
 const roomSeen = new Map<string, Map<string, number>>();
 const MAX_SEEN = 1000;
+
+// The server's own replica of each room's document, updated with every
+// sequenced batch. Source of snapshots for joins and deep catch-up.
+const roomDoc = new Map<string, RGADoc>();
 
 // Maximum number of ops retained in the per-room log before the oldest is dropped.
 // In-memory only — not persisted across server restarts.
@@ -67,9 +77,7 @@ function broadcast(room: Set<WebSocket>, msg: ServerMessage, exclude?: WebSocket
 
 /**
  * Removes a client from their current room and notifies remaining members.
- * Cleanup cascade: remove socket from room set → if room is now empty, delete
- * all room state (rooms, roomSeq, roomLog); otherwise broadcast user_left so
- * other clients update their user lists.
+ * An empty room loses its membership set but keeps its document state.
  */
 function leaveRoom(ws: WebSocket) {
   const info = clientInfo.get(ws);
@@ -80,9 +88,6 @@ function leaveRoom(ws: WebSocket) {
     room.delete(ws);
     if (room.size === 0) {
       rooms.delete(info.roomId);
-      roomSeq.delete(info.roomId);
-      roomLog.delete(info.roomId);
-      roomSeen.delete(info.roomId);
     } else {
       broadcast(room, { type: 'user_left', userId: info.id });
     }
@@ -111,8 +116,9 @@ wss.on('connection', (ws) => {
         info.userName = msg.userName;
         info.roomId   = msg.roomId;
 
-        if (!rooms.has(msg.roomId)) {
-          rooms.set(msg.roomId, new Set());
+        if (!rooms.has(msg.roomId)) rooms.set(msg.roomId, new Set());
+        if (!roomDoc.has(msg.roomId)) {
+          roomDoc.set(msg.roomId, new RGADoc('server', SEED_TEXT));
           roomSeq.set(msg.roomId, 0);
           roomLog.set(msg.roomId, []);
           roomSeen.set(msg.roomId, new Map());
@@ -121,13 +127,15 @@ wss.on('connection', (ws) => {
         room.add(ws);
 
         // The joiner is already in the room Set, so users includes them.
-        // seqNum tells the client where the room's history stands.
+        // seqNum tells the client where the room's history stands; the
+        // snapshot gives late joiners the document as of that point.
         const users  = [...room].map((c) => {
           const { id, userName } = clientInfo.get(c)!;
           return { id, name: userName };
         });
         const seqNum = roomSeq.get(msg.roomId) ?? 0;
-        ws.send(JSON.stringify({ type: 'room_state', users, seqNum } satisfies ServerMessage));
+        const snapshot = roomDoc.get(msg.roomId)!.snapshot();
+        ws.send(JSON.stringify({ type: 'room_state', users, seqNum, snapshot } satisfies ServerMessage));
 
         // Notify existing members that a new user has arrived.
         broadcast(room, { type: 'user_joined', user: { id: info.id, name: msg.userName } }, ws);
@@ -162,6 +170,8 @@ wss.on('connection', (ws) => {
             seqNum:   seq,
           };
 
+          roomDoc.get(info.roomId)!.applyRemote(msg.ops);
+
           // Sliding window log: oldest op is evicted once the cap is reached.
           const log = roomLog.get(info.roomId)!;
           log.push(op);
@@ -179,11 +189,27 @@ wss.on('connection', (ws) => {
         }
       }
 
-      // Keepalive: some proxies and load balancers close idle WebSocket
-      // connections. Clients send ping periodically; server replies with pong
-      // to prove the connection is still alive.
+      // Catch-up: replay from the log if it still covers everything after
+      // fromSeq, otherwise send the full document. Either way the CRDT on the
+      // client ignores anything it already has.
+      if (msg.type === 'sync_request') {
+        const roomId = clientInfo.get(ws)!.roomId;
+        if (!roomId) return;
+        const log = roomLog.get(roomId)!;
+        const coveredByLog = log.length === 0 || log[0].seqNum <= msg.fromSeq + 1;
+        const ops = coveredByLog
+          ? log.filter((e) => e.seqNum > msg.fromSeq).flatMap((e) => e.ops)
+          : roomDoc.get(roomId)!.snapshot();
+        const seqNum = roomSeq.get(roomId)!;
+        ws.send(JSON.stringify({ type: 'sync_response', ops, seqNum } satisfies ServerMessage));
+      }
+
+      // Heartbeat: keeps idle connections open and tells the client the
+      // room's latest seqNum, so it can detect edits it missed.
       if (msg.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong' } satisfies ServerMessage));
+        const roomId = clientInfo.get(ws)!.roomId;
+        const seqNum = roomId ? roomSeq.get(roomId) ?? 0 : 0;
+        ws.send(JSON.stringify({ type: 'pong', seqNum } satisfies ServerMessage));
       }
     } catch {
       // Ignore malformed messages — don't crash the server on bad input.

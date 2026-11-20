@@ -17,9 +17,11 @@ export interface Room {
   createdAt: string;
 }
 
-// Heartbeat — used to keep the connection alive
-export type WsMessageType = 'ping' | 'pong';
-export interface WsMessage { type: WsMessageType }
+// Heartbeat. Besides keeping the connection alive, pong carries the room's
+// latest seqNum so a client can notice it missed the most recent edits even
+// when no later message arrives to reveal the gap.
+export interface PingMessage { type: 'ping' }
+export interface PongMessage { type: 'pong'; seqNum: number }
 
 // ---- Client → Server ------------------------------------------------
 
@@ -37,8 +39,12 @@ export interface EditMessage {
   opId: string;     // client-generated batch ID; resends reuse it so the server can de-duplicate
 }
 
+// Asks for everything after `fromSeq` (the client has every edit up to it).
+export interface SyncRequestMessage { type: 'sync_request'; fromSeq: number }
+
 // Discriminated union — narrow with msg.type === '...'
-export type ClientMessage = JoinMessage | LeaveMessage | EditMessage | WsMessage;
+export type ClientMessage =
+  | JoinMessage | LeaveMessage | EditMessage | SyncRequestMessage | PingMessage;
 
 // ---- Server → Client ------------------------------------------------
 
@@ -46,6 +52,7 @@ export interface RoomStateMessage {
   type: 'room_state';
   users: User[];    // everyone currently in the room, including the joiner
   seqNum: number;   // current sequence position in the room
+  snapshot: Op[];   // the full document as of seqNum (see RGADoc.snapshot)
 }
 
 export interface UserJoinedMessage { type: 'user_joined'; user: User }
@@ -67,13 +74,22 @@ export interface AckMessage {
   seqNum: number;
 }
 
+// Reply to sync_request: the missed ops (from the log, or a full snapshot if
+// the log no longer reaches back far enough), covering everything up to seqNum.
+export interface SyncResponseMessage {
+  type: 'sync_response';
+  ops: Op[];
+  seqNum: number;
+}
+
 export type ServerMessage =
   | RoomStateMessage
   | AckMessage
+  | SyncResponseMessage
   | UserJoinedMessage
   | UserLeftMessage
   | RemoteEditMessage
-  | WsMessage;
+  | PongMessage;
 
 // CRDT implementation (runtime code, not just types)
 export * from './crdt';
