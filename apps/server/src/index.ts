@@ -211,8 +211,9 @@ wss.on('connection', (ws) => {
         const seqNum = roomId ? roomSeq.get(roomId) ?? 0 : 0;
         ws.send(JSON.stringify({ type: 'pong', seqNum } satisfies ServerMessage));
       }
-    } catch {
-      // Ignore malformed messages — don't crash the server on bad input.
+    } catch (err) {
+      // Don't crash the server on bad input, but leave a trace.
+      console.error('[ws] failed to handle message:', err);
     }
   });
 
