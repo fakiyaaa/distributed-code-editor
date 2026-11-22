@@ -13,7 +13,7 @@ const DEFAULT_CONFIG: FaultConfig = { latencyMs: 0, dropRate: 0, dupRate: 0 };
 /**
  * Configurable network fault injection, applied in both directions.
  *
- * Returns `injectFault`, which useRoom calls around every message it sends
+ * Returns `injectFault`, which SyncClient calls around every message it sends
  * after joining (edits, retries, sync requests, pings) and every data message
  * it receives (remote edits, acks, sync responses, pongs). Lost outgoing edits
  * are recovered by retransmission; lost incoming ones by catch-up sync.

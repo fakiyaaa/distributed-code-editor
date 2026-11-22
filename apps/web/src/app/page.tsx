@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
-import { useRoom } from '@/hooks/useRoom';
+import { useSyncClient } from '@/hooks/useSyncClient';
 import { useFaultSimulator } from '@/hooks/useFaultSimulator';
 import { RGADoc, SEED_TEXT, type EditorChange } from '@dce/shared';
 
@@ -32,14 +32,13 @@ export default function Home() {
   // Set by CodeEditor once Monaco is mounted; replays CRDT changes into it.
   const applyToEditorRef = useRef<((changes: EditorChange[]) => void) | null>(null);
 
-  // Faults are injected at the socket inside useRoom, beneath the outbox, so
+  // Faults are injected at the socket inside SyncClient, beneath the outbox, so
   // dropped edits are recovered by retransmission.
   const { injectFault, config, setConfig } = useFaultSimulator();
 
-  const { status, users, unsent, join, leave, sendEdit } = useRoom(WS_URL, (ops) => {
-    const changes = doc.applyRemote(ops);
-    applyToEditorRef.current?.(changes);
-  }, injectFault);
+  const { status, users, unsent, join, leave, sendEdit } = useSyncClient(
+    WS_URL, doc, (changes) => applyToEditorRef.current?.(changes), injectFault,
+  );
 
   return (
     <div className="flex h-screen flex-col bg-gray-900 text-white">

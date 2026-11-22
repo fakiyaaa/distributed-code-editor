@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { RoomStatus } from '@/hooks/useRoom';
+import type { RoomStatus } from '@/hooks/useSyncClient';
 import type { FaultConfig } from '@/hooks/useFaultSimulator';
 import type { User } from '@dce/shared';
 import FaultSimulator from './FaultSimulator';
@@ -10,7 +10,6 @@ const statusLabel: Record<RoomStatus, string> = {
   idle:       'Not connected',
   connecting: 'Connecting…',
   joined:     'Connected',
-  error:      'Connection error',
 };
 
 interface RoomPanelProps {
@@ -59,9 +58,6 @@ export default function RoomPanel({ status, users, unsent, onJoin, onLeave, faul
           >
             {status === 'connecting' ? 'Joining…' : 'Join'}
           </button>
-          {status === 'error' && (
-            <p className="text-xs text-red-400">Could not reach server.</p>
-          )}
         </div>
       ) : (
         <>
