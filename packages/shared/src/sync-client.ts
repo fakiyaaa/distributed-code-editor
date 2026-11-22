@@ -6,15 +6,18 @@
  *    edits (also via heartbeat pongs) and triggers sync_request catch-up.
  *  - An optional fault injector wraps every message sent after joining and
  *    every data message received, to simulate a lossy network.
+ *  - If the connection drops without leave(), it reconnects with backoff and
+ *    rejoins; the snapshot merge and outbox resend reconcile offline edits.
  */
 
 import type { EditorChange, Op, RGADoc } from './crdt';
 import type { ClientMessage, ServerMessage, User } from './index';
 import { Outbox, type OutboxOptions } from './outbox';
+import { Backoff } from './backoff';
 import { SeqTracker } from './seq-tracker';
 import { OPEN, passThrough, type FaultInjector, type SocketLike } from './transport';
 
-export type SyncStatus = 'idle' | 'connecting' | 'joined';
+export type SyncStatus = 'idle' | 'connecting' | 'joined' | 'reconnecting';
 
 export interface SyncClientOptions {
   url: string;
@@ -30,6 +33,8 @@ export interface SyncClientOptions {
   outbox?: OutboxOptions;
   syncGraceMs?: number;
   syncRetryMs?: number;
+  reconnectBaseMs?: number;
+  reconnectMaxMs?: number;
 }
 
 export class SyncClient {
@@ -38,6 +43,11 @@ export class SyncClient {
 
   private ws: SocketLike | null = null;
   private joined = false;
+  // The room we want to be in. Set by join(), cleared only by leave()/destroy(),
+  // so an unexpected close means "reconnect", not "stop".
+  private wanted: { roomId: string; userName: string } | null = null;
+  private readonly backoff: Backoff;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly outbox: Outbox;
   private readonly tracker: SeqTracker;
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -45,15 +55,32 @@ export class SyncClient {
   constructor(private readonly opts: SyncClientOptions) {
     this.outbox = new Outbox(opts.outbox);
     this.tracker = new SeqTracker(opts.syncGraceMs, opts.syncRetryMs);
+    this.backoff = new Backoff(opts.reconnectBaseMs, opts.reconnectMaxMs);
   }
 
   /** Edit batches not yet acknowledged by the server. */
   get unsent(): number { return this.outbox.size; }
 
+  /** Reconnect attempts since the last successful join. */
+  get attempt(): number { return this.backoff.attempt; }
+
   join(roomId: string, userName: string): void {
+    this.wanted = { roomId, userName };
+    this.backoff.reset();
+    this.connect();
+  }
+
+  /** Skips the backoff wait — e.g. when the browser reports it is back online. */
+  reconnectNow(): void {
+    if (this.wanted && this.status === 'reconnecting') this.connect();
+  }
+
+  private connect(): void {
+    const { roomId, userName } = this.wanted!;
+    this.clearReconnect();
     this.closeSocket();
     this.startTimers();
-    this.setStatus('connecting');
+    this.setStatus(this.backoff.attempt === 0 ? 'connecting' : 'reconnecting');
 
     const ws = this.opts.createSocket(this.opts.url);
     this.ws = ws;
@@ -62,16 +89,13 @@ export class SyncClient {
       if (ws !== this.ws) return;              // stale socket from an earlier join
       this.receive(JSON.parse(String(ev.data)) as ServerMessage);
     };
-    ws.onclose = () => {
-      if (ws !== this.ws) return;
-      this.joined = false;
-      this.users = [];
-      this.setStatus('idle');
-    };
+    ws.onclose = () => { if (ws === this.ws) this.handleDisconnect(); };
     ws.onerror = () => { /* a close event follows */ };
   }
 
   leave(): void {
+    this.wanted = null;
+    this.clearReconnect();
     if (this.ws?.readyState === OPEN) this.sendRaw(this.ws, { type: 'leave' });
     this.closeSocket();
     this.stopTimers();
@@ -89,6 +113,8 @@ export class SyncClient {
 
   /** Stops all timers and closes the connection without notifying the server. */
   destroy(): void {
+    this.wanted = null;
+    this.clearReconnect();
     this.closeSocket();
     this.stopTimers();
   }
@@ -103,6 +129,7 @@ export class SyncClient {
         this.tracker.reset(msg.seqNum);
         this.users = msg.users;
         this.joined = true;
+        this.backoff.reset();
         this.setStatus('joined');
         // Send anything typed before joining (or left unacked) right away.
         this.outbox.resetTimers(Date.now());
@@ -170,6 +197,23 @@ export class SyncClient {
   }
 
   // ---- lifecycle ------------------------------------------------------------
+
+  /** The connection closed (or was declared dead) without leave(). */
+  private handleDisconnect(): void {
+    this.ws = null;
+    this.joined = false;
+    this.users = [];
+    if (!this.wanted) { this.setStatus('idle'); return; }
+    // Keep editing offline: edits queue in the outbox until we're back.
+    const delay = this.backoff.next();
+    this.setStatus('reconnecting');
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+  }
+
+  private clearReconnect(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
 
   private startTimers(): void {
     if (this.timers.length) return;

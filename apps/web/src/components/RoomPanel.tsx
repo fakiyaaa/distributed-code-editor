@@ -10,6 +10,7 @@ const statusLabel: Record<RoomStatus, string> = {
   idle:       'Not connected',
   connecting: 'Connecting…',
   joined:     'Connected',
+  reconnecting: 'Reconnecting…',
 };
 
 interface RoomPanelProps {
