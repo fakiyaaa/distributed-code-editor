@@ -100,8 +100,26 @@ function leaveRoom(ws: WebSocket) {
 const httpServer = createServer(app);
 const wss = new WebSocketServer({ server: httpServer });
 
+// Ghost cleanup: a client that vanished without closing its connection (lost
+// network, sleeping laptop) would otherwise stay in its room's user list
+// forever. Every interval, terminate sockets that didn't answer the previous
+// protocol-level ping (browsers and `ws` reply automatically); terminating
+// fires 'close', which runs leaveRoom.
+const PING_INTERVAL_MS = 15_000;
+const alive = new WeakMap<WebSocket, boolean>();
+const pinger = setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (alive.get(ws) === false) { ws.terminate(); return; }
+    alive.set(ws, false);
+    ws.ping();
+  });
+}, PING_INTERVAL_MS);
+wss.on('close', () => clearInterval(pinger));
+
 wss.on('connection', (ws) => {
   clientInfo.set(ws, { id: randomUUID(), userName: '', roomId: null });
+  alive.set(ws, true);
+  ws.on('pong', () => alive.set(ws, true));
   console.log('[ws] client connected');
 
   ws.on('message', (data) => {

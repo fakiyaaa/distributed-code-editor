@@ -8,6 +8,8 @@
  *    every data message received, to simulate a lossy network.
  *  - If the connection drops without leave(), it reconnects with backoff and
  *    rejoins; the snapshot merge and outbox resend reconcile offline edits.
+ *    A connection that goes silent (no close event — e.g. a partition or a
+ *    sleeping laptop) is declared dead after `deadAfterMs` and replaced.
  */
 
 import type { EditorChange, Op, RGADoc } from './crdt';
@@ -35,6 +37,8 @@ export interface SyncClientOptions {
   syncRetryMs?: number;
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
+  /** Silence (or a pending connect) longer than this means the link is dead. */
+  deadAfterMs?: number;
 }
 
 export class SyncClient {
@@ -48,6 +52,8 @@ export class SyncClient {
   private wanted: { roomId: string; userName: string } | null = null;
   private readonly backoff: Backoff;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // Last time anything got through from the server (or the connect started).
+  private lastHeardAt = 0;
   private readonly outbox: Outbox;
   private readonly tracker: SeqTracker;
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -84,6 +90,7 @@ export class SyncClient {
 
     const ws = this.opts.createSocket(this.opts.url);
     this.ws = ws;
+    this.lastHeardAt = Date.now();
     ws.onopen = () => this.sendRaw(ws, { type: 'join', roomId, userName });
     ws.onmessage = (ev) => {
       if (ws !== this.ws) return;              // stale socket from an earlier join
@@ -124,6 +131,7 @@ export class SyncClient {
   private receive(msg: ServerMessage): void {
     switch (msg.type) {
       case 'room_state':
+        this.lastHeardAt = Date.now();
         // Merge the server's document — a CRDT merge, local edits are kept.
         this.applyRemote(msg.snapshot, '');
         this.tracker.reset(msg.seqNum);
@@ -152,6 +160,7 @@ export class SyncClient {
 
   private receiveData(msg: ServerMessage): void {
     const now = Date.now();
+    this.lastHeardAt = now;       // after fault injection: simulated loss counts as silence
     if (msg.type === 'remote_edit') {
       this.applyRemote(msg.ops, msg.userName);
       this.tracker.observe(msg.seqNum, now);
@@ -176,8 +185,12 @@ export class SyncClient {
 
   /** Sends due outbox batches and, if we've fallen behind, a sync request. */
   private tick(): void {
-    if (!this.joined) return;
     const now = Date.now();
+    if (this.ws && now - this.lastHeardAt > (this.opts.deadAfterMs ?? 10_000)) {
+      this.dropDeadSocket();
+      return;
+    }
+    if (!this.joined) return;
     for (const { opId, ops } of this.outbox.takeDue(now)) this.sendData({ type: 'edit', ops, opId });
     if (this.tracker.shouldRequestSync(now)) {
       this.sendData({ type: 'sync_request', fromSeq: this.tracker.contiguous });
@@ -208,6 +221,18 @@ export class SyncClient {
     const delay = this.backoff.next();
     this.setStatus('reconnecting');
     this.reconnectTimer = setTimeout(() => this.connect(), delay);
+  }
+
+  /**
+   * A half-open connection may never fire `close`, and closing it can take
+   * as long again. Detach it so its late events are ignored, close it, and
+   * reconnect right away.
+   */
+  private dropDeadSocket(): void {
+    const ws = this.ws!;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    ws.close();
+    this.handleDisconnect();
   }
 
   private clearReconnect(): void {
