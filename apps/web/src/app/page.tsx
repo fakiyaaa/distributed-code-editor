@@ -36,7 +36,7 @@ export default function Home() {
   // dropped edits are recovered by retransmission.
   const { injectFault, config, setConfig } = useFaultSimulator();
 
-  const { status, users, unsent, join, leave, sendEdit } = useSyncClient(
+  const { status, users, unsent, attempt, join, leave, sendEdit } = useSyncClient(
     WS_URL, doc, (changes) => applyToEditorRef.current?.(changes), injectFault,
   );
 
@@ -59,6 +59,7 @@ export default function Home() {
           status={status}
           users={users}
           unsent={unsent}
+          attempt={attempt}
           onJoin={join}
           onLeave={leave}
           faultConfig={config}

@@ -15,7 +15,7 @@ export type RoomStatus = SyncClient['status'];
  * @param doc - This tab's CRDT replica.
  * @param onRemoteChanges - Called with visible changes from remote ops, for the editor.
  * @param injectFault - Optional fault injector applied to messages in both directions.
- * @returns status, user list, unsent batch count, and join/leave/sendEdit.
+ * @returns status, user list, unsent batch count, reconnect attempt, and join/leave/sendEdit.
  */
 export function useSyncClient(
   wsUrl: string,
@@ -48,10 +48,23 @@ export function useSyncClient(
   // React StrictMode's mount → unmount → mount in development is harmless.
   useEffect(() => () => client.destroy(), [client]);
 
+  // Skip the backoff wait when the browser says the network is back or the
+  // tab becomes visible again (e.g. the laptop woke up).
+  useEffect(() => {
+    const retry = () => { if (document.visibilityState === 'visible') client.reconnectNow(); };
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [client]);
+
   return {
     status:   client.status,
     users:    client.users,
     unsent:   client.unsent,
+    attempt:  client.attempt,
     join:     (roomId: string, userName: string) => client.join(roomId, userName),
     leave:    () => client.leave(),
     sendEdit: client.sendEdit.bind(client),
