@@ -42,6 +42,10 @@ const clientInfo = new WeakMap<WebSocket, ClientInfo>();
 // document is still here. In-memory only — lost on server restart.
 const rooms = new Map<string, Set<WebSocket>>();
 
+// Identifies this server process. Rooms live only in memory, so a restart
+// loses them; clients that see a new epoch push their replicas back.
+const SERVER_EPOCH = randomUUID();
+
 // Monotonically increasing sequence counter per room.
 // Every edit increments this and the value is stamped onto the outgoing op.
 const roomSeq = new Map<string, number>();
@@ -153,7 +157,9 @@ wss.on('connection', (ws) => {
         });
         const seqNum = roomSeq.get(msg.roomId) ?? 0;
         const snapshot = roomDoc.get(msg.roomId)!.snapshot();
-        ws.send(JSON.stringify({ type: 'room_state', users, seqNum, snapshot } satisfies ServerMessage));
+        ws.send(JSON.stringify({
+          type: 'room_state', users, seqNum, snapshot, serverEpoch: SERVER_EPOCH,
+        } satisfies ServerMessage));
 
         // Notify existing members that a new user has arrived.
         broadcast(room, { type: 'user_joined', user: { id: info.id, name: msg.userName } }, ws);

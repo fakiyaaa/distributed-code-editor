@@ -10,6 +10,8 @@
  *    rejoins; the snapshot merge and outbox resend reconcile offline edits.
  *    A connection that goes silent (no close event — e.g. a partition or a
  *    sleeping laptop) is declared dead after `deadAfterMs` and replaced.
+ *  - If the server restarted (new epoch), it lost every room; the client
+ *    pushes its whole replica back, so the server is rebuilt from clients.
  */
 
 import type { EditorChange, Op, RGADoc } from './crdt';
@@ -54,6 +56,8 @@ export class SyncClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   // Last time anything got through from the server (or the connect started).
   private lastHeardAt = 0;
+  // Epoch of the server process we last joined; null before the first join.
+  private serverEpoch: string | null = null;
   private readonly outbox: Outbox;
   private readonly tracker: SeqTracker;
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -138,6 +142,12 @@ export class SyncClient {
         this.users = msg.users;
         this.joined = true;
         this.backoff.reset();
+        if (this.serverEpoch !== null && msg.serverEpoch !== this.serverEpoch) {
+          // The server restarted and lost the room. Our replica holds the
+          // document; send all of it back (duplicates are no-ops everywhere).
+          this.outbox.add(`restore-${msg.serverEpoch}-${this.opts.doc.siteId}`, this.opts.doc.snapshot(), Date.now());
+        }
+        this.serverEpoch = msg.serverEpoch;
         this.setStatus('joined');
         // Send anything typed before joining (or left unacked) right away.
         this.outbox.resetTimers(Date.now());
