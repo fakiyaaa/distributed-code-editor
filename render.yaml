@@ -1,0 +1,13 @@
+# Render Blueprint for the WebSocket server (the Next.js app deploys to Vercel).
+# Render dashboard → New → Blueprint → select this repo.
+services:
+  - type: web
+    name: dce-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build -w packages/shared && npm run build -w apps/server
+    startCommand: npm start -w apps/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"

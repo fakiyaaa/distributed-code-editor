@@ -29,6 +29,25 @@ npm run dev -w apps/server   # terminal 1
 npm run dev -w apps/web      # terminal 2
 ```
 
+### Deploying
+
+The two apps deploy separately, because the WebSocket server needs a
+long-running process (serverless platforms like Vercel can't hold sockets).
+
+**Server → Render** (free): Render dashboard → **New → Blueprint** → pick this
+repo. `render.yaml` builds `packages/shared` and `apps/server` and starts the
+server; Render provides `PORT` and HTTPS/WSS. Note the URL, e.g.
+`https://dce-server.onrender.com`.
+
+**Web app → Vercel** (free): **Add New → Project** → import this repo, set
+**Root Directory** to `apps/web`, and add the environment variable
+`NEXT_PUBLIC_WS_URL=wss://dce-server.onrender.com` (`wss://`, not `ws://` —
+an HTTPS page can't open an insecure socket).
+
+The free Render instance sleeps after ~15 minutes idle; the first visitor waits
+~30–60s and the server starts with empty memory. Connected clients rebuild it
+automatically (server-epoch recovery), but a room nobody is in starts over.
+
 ---
 
 ## How to use it
