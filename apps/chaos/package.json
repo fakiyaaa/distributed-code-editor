@@ -1,0 +1,22 @@
+{
+  "name": "@dce/chaos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chaos proxy: a WebSocket man-in-the-middle that injects network faults between clients and the server",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "start": "npm run build && node dist/cli.js",
+    "test": "tsc && node --test dist/*.test.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.0"
+  }
+}
