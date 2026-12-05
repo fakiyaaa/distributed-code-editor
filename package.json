@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "npm run build -w packages/shared && concurrently -n web,server -c cyan,yellow \"npm run dev -w apps/web\" \"npm run dev -w apps/server\"",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build -w packages/shared && npm run typecheck --workspaces --if-present",
     "build": "npm run build -w packages/shared && npm run build -w apps/web && npm run build -w apps/server",
     "test": "npm test -w packages/shared && npm test -w apps/chaos",
     "test:e2e": "npm run build -w packages/shared && node scripts/e2e.mjs",
