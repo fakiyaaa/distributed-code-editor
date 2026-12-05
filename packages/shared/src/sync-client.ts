@@ -10,8 +10,9 @@
  *    rejoins; the snapshot merge and outbox resend reconcile offline edits.
  *    A connection that goes silent (no close event — e.g. a partition or a
  *    sleeping laptop) is declared dead after `deadAfterMs` and replaced.
- *  - If the server restarted (new epoch), it lost every room; the client
- *    pushes its whole replica back, so the server is rebuilt from clients.
+ *  - If the room's epoch changed, the server lost the room (it restarted, or
+ *    dropped the room after it sat empty); the client pushes its whole
+ *    replica back, so the server is rebuilt from clients.
  */
 
 import type { EditorChange, Op, RGADoc } from './crdt';

@@ -53,7 +53,7 @@ export interface RoomStateMessage {
   users: User[];    // everyone currently in the room, including the joiner
   seqNum: number;   // current sequence position in the room
   snapshot: Op[];   // the full document as of seqNum (see RGADoc.snapshot)
-  serverEpoch: string; // random per server process; a change means it restarted
+  serverEpoch: string; // random per room incarnation; a change means the server lost the room (restart or idle cleanup)
 }
 
 export interface UserJoinedMessage { type: 'user_joined'; user: User }

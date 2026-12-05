@@ -43,9 +43,15 @@ const clientInfo = new WeakMap<WebSocket, ClientInfo>();
 // document is still here. In-memory only — lost on server restart.
 const rooms = new Map<string, Set<WebSocket>>();
 
-// Identifies this server process. Rooms live only in memory, so a restart
-// loses them; clients that see a new epoch push their replicas back.
-const SERVER_EPOCH = randomUUID();
+// Identifies this incarnation of a room's state (sent as serverEpoch). It is
+// new whenever the state is created from scratch — after a server restart, or
+// after an idle room was dropped — and clients that see it change push their
+// replicas back, so the document is rebuilt either way.
+const roomEpoch = new Map<string, string>();
+
+// A room nobody has been in for this long is dropped to free memory.
+const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS ?? 60 * 60 * 1000);
+const roomExpiry = new Map<string, NodeJS.Timeout>();
 
 // Largest WebSocket message accepted (the ws default is 100 MiB). A full
 // document restore is the biggest message: roughly 100 bytes per character.
@@ -84,9 +90,16 @@ function broadcast(room: Set<WebSocket>, msg: ServerMessage, exclude?: WebSocket
   });
 }
 
+/** Forgets everything about a room. */
+function dropRoom(roomId: string) {
+  for (const m of [roomDoc, roomSeq, roomLog, roomSeen, roomEpoch, roomExpiry]) m.delete(roomId);
+  console.log(`[room] ${roomId} dropped after ${ROOM_TTL_MS / 1000}s idle`);
+}
+
 /**
  * Removes a client from their current room and notifies remaining members.
- * An empty room loses its membership set but keeps its document state.
+ * An empty room loses its membership set but keeps its document state until
+ * it has been empty for ROOM_TTL_MS.
  */
 function leaveRoom(ws: WebSocket) {
   const info = clientInfo.get(ws);
@@ -97,6 +110,8 @@ function leaveRoom(ws: WebSocket) {
     room.delete(ws);
     if (room.size === 0) {
       rooms.delete(info.roomId);
+      const roomId = info.roomId;
+      roomExpiry.set(roomId, setTimeout(() => { if (!rooms.has(roomId)) dropRoom(roomId); }, ROOM_TTL_MS).unref());
     } else {
       broadcast(room, { type: 'user_left', userId: info.id });
     }
@@ -151,8 +166,11 @@ wss.on('connection', (ws) => {
         info.userName = msg.userName;
         info.roomId   = msg.roomId;
 
+        clearTimeout(roomExpiry.get(msg.roomId));
+        roomExpiry.delete(msg.roomId);
         if (!rooms.has(msg.roomId)) rooms.set(msg.roomId, new Set());
         if (!roomDoc.has(msg.roomId)) {
+          roomEpoch.set(msg.roomId, randomUUID());
           roomDoc.set(msg.roomId, new RGADoc('server', SEED_TEXT));
           roomSeq.set(msg.roomId, 0);
           roomLog.set(msg.roomId, []);
@@ -171,7 +189,7 @@ wss.on('connection', (ws) => {
         const seqNum = roomSeq.get(msg.roomId) ?? 0;
         const snapshot = roomDoc.get(msg.roomId)!.snapshot();
         ws.send(JSON.stringify({
-          type: 'room_state', users, seqNum, snapshot, serverEpoch: SERVER_EPOCH,
+          type: 'room_state', users, seqNum, snapshot, serverEpoch: roomEpoch.get(msg.roomId)!,
         } satisfies ServerMessage));
 
         // Notify existing members that a new user has arrived.
