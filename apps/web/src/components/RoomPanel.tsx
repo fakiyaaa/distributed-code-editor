@@ -44,12 +44,14 @@ export default function RoomPanel({ status, users, unsent, attempt, onJoin, onLe
           <input
             className="rounded bg-gray-700 px-2 py-1 text-sm text-white placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500"
             placeholder="Room ID"
+            maxLength={100}
             value={roomId}
             onChange={(e) => setRoomId(e.target.value)}
           />
           <input
             className="rounded bg-gray-700 px-2 py-1 text-sm text-white placeholder-gray-500 outline-none focus:ring-1 focus:ring-blue-500"
             placeholder="Your name"
+            maxLength={50}
             value={userName}
             onChange={(e) => setUserName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleJoin()}

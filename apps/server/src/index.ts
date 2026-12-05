@@ -18,7 +18,8 @@ import cors from 'cors';
 import { createServer } from 'http';
 import { randomUUID } from 'crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import { RGADoc, SEED_TEXT, type ClientMessage, type RemoteEditMessage, type ServerMessage } from '@dce/shared';
+import { RGADoc, SEED_TEXT, type RemoteEditMessage, type ServerMessage } from '@dce/shared';
+import { parseClientMessage } from './validate';
 
 const app = express();
 app.use(cors());
@@ -136,7 +137,11 @@ wss.on('connection', (ws) => {
 
   ws.on('message', (data) => {
     try {
-      const msg: ClientMessage = JSON.parse(data.toString());
+      const msg = parseClientMessage(data.toString());
+      if (!msg) {
+        console.warn('[ws] ignored invalid message');
+        return;
+      }
 
       if (msg.type === 'join') {
         // leaveRoom first so the same socket can switch rooms without leaking
