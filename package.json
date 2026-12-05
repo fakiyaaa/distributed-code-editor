@@ -13,7 +13,8 @@
     "test": "npm test -w packages/shared && npm test -w apps/chaos",
     "test:e2e": "npm run build -w packages/shared && node scripts/e2e.mjs",
     "chaos": "npm start -w apps/chaos",
-    "bots": "npm run build -w packages/shared && npm start -w apps/bots --"
+    "bots": "npm run build -w packages/shared && npm start -w apps/bots --",
+    "demo": "npm run build -w packages/shared && npm run build -w apps/server -w apps/chaos -w apps/bots && node scripts/demo.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
