@@ -75,6 +75,29 @@ export class RGADoc {
     return ops.concat(this.pending);
   }
 
+  // ---- stable cursors -------------------------------------------------------
+
+  /**
+   * A cursor that survives remote edits: the id of the character just before
+   * visible `index` (null = start of document). Positions shift as others
+   * type; ids don't.
+   */
+  anchorAt(index: number): CharId | null {
+    return index === 0 ? null : this.visibleNodeAt(index - 1).id;
+  }
+
+  /**
+   * Current visible index of a cursor anchored after `anchor`. If that
+   * character has since been deleted, the cursor stays where it was.
+   */
+  cursorIndex(anchor: CharId | null): number {
+    if (anchor === null) return 0;
+    const node = this.byId.get(key(anchor));
+    if (!node) return this.toString().length;
+    const before = this.visibleIndexOf(node);       // visible chars before it
+    return node.deleted ? before : before + 1;
+  }
+
   /** Number of ops waiting for a missing dependency (useful for debugging/tests). */
   get pendingCount(): number { return this.pending.length; }
 
@@ -82,8 +105,18 @@ export class RGADoc {
 
   /** Inserts `text` at visible `index`; returns the ops to broadcast. */
   localInsert(index: number, text: string): Op[] {
+    return this.localInsertAfter(this.anchorAt(index), text);
+  }
+
+  /**
+   * Inserts `text` directly after a character id (null = start), even if that
+   * character has been deleted meanwhile. Use with a stable cursor: inserting
+   * by index would attach to whichever visible character precedes the cursor,
+   * which may belong to someone who concurrently edited around it.
+   */
+  localInsertAfter(anchor: CharId | null, text: string): Op[] {
     const ops: Op[] = [];
-    let after = index === 0 ? null : this.visibleNodeAt(index - 1).id;
+    let after = anchor;
     for (const value of units(text)) {
       const op: InsertOp = { type: 'insert', id: { site: this.siteId, clock: ++this.clock }, after, value };
       this.integrate(op);

@@ -110,6 +110,32 @@ test('snapshot carries ops still waiting on a dependency', () => {
   assert.equal(late.toString(), 'helloXY');
 });
 
+test('anchored cursor survives remote inserts and deletes', () => {
+  const a = new RGADoc('a', SEED);
+  const b = new RGADoc('b', SEED);
+  const cursor = a.anchorAt(2);                    // between 'he' and 'llo'
+  a.applyRemote(b.localInsert(0, '>>> '));         // someone types before it
+  assert.equal(a.cursorIndex(cursor), 6);
+  a.applyRemote(b.localDelete(5, 1));              // the char before the cursor is deleted
+  assert.equal(a.cursorIndex(cursor), 5);
+  assert.equal(a.toString().slice(0, a.cursorIndex(cursor)), '>>> h');
+  assert.equal(a.cursorIndex(null), 0);
+});
+
+test('insert after a concurrently deleted anchor stays in place', () => {
+  const a = new RGADoc('a', SEED);
+  const b = new RGADoc('b', SEED);
+  const typed = a.localInsert(5, 'XY');            // a types "XY" after "hello"
+  b.applyRemote(typed);
+  const cursor = typed[1].id;                     // a's cursor: after 'Y'
+  a.applyRemote(b.localDelete(0, 7));             // b deletes everything, incl. "XY"
+  a.applyRemote(b.localInsert(0, 'new'));          // ...and types new text
+  a.localInsertAfter(cursor, '!');                 // a keeps typing at its cursor
+  // '!' lands where a's cursor was (after the deleted "XY"), not inside b's text.
+  assert.equal(a.toString(), 'new!');
+  assert.equal(a.cursorIndex(cursor), 3);
+});
+
 // ---- randomized convergence ------------------------------------------------
 
 /** Small seeded PRNG so failures are reproducible. */
