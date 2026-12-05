@@ -11,12 +11,6 @@ export interface User {
   name: string;
 }
 
-export interface Room {
-  id: string;
-  name: string;
-  createdAt: string;
-}
-
 // Heartbeat. Besides keeping the connection alive, pong carries the room's
 // latest seqNum so a client can notice it missed the most recent edits even
 // when no later message arrives to reveal the gap.
