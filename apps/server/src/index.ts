@@ -46,6 +46,10 @@ const rooms = new Map<string, Set<WebSocket>>();
 // loses them; clients that see a new epoch push their replicas back.
 const SERVER_EPOCH = randomUUID();
 
+// Largest WebSocket message accepted (the ws default is 100 MiB). A full
+// document restore is the biggest message: roughly 100 bytes per character.
+const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+
 // Monotonically increasing sequence counter per room.
 // Every edit increments this and the value is stamped onto the outgoing op.
 const roomSeq = new Map<string, number>();
@@ -102,7 +106,7 @@ function leaveRoom(ws: WebSocket) {
 // --- WebSocket ---
 
 const httpServer = createServer(app);
-const wss = new WebSocketServer({ server: httpServer });
+const wss = new WebSocketServer({ server: httpServer, maxPayload: MAX_MESSAGE_BYTES });
 
 // Ghost cleanup: a client that vanished without closing its connection (lost
 // network, sleeping laptop) would otherwise stay in its room's user list
@@ -124,6 +128,10 @@ wss.on('connection', (ws) => {
   clientInfo.set(ws, { id: randomUUID(), userName: '', roomId: null });
   alive.set(ws, true);
   ws.on('pong', () => alive.set(ws, true));
+  // Protocol errors (oversized or malformed frames) are emitted here; without
+  // a listener Node treats them as uncaught and the whole server exits. ws
+  // closes the offending connection itself.
+  ws.on('error', (err) => console.warn('[ws] connection error:', err.message));
   console.log('[ws] client connected');
 
   ws.on('message', (data) => {
