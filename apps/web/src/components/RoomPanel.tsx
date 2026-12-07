@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { RoomStatus } from '@/hooks/useSyncClient';
 import type { FaultConfig } from '@/hooks/useFaultSimulator';
 import type { User } from '@dce/shared';
@@ -18,15 +18,30 @@ interface RoomPanelProps {
   users:         User[];
   unsent:        number;           // edit batches not yet acknowledged by the server
   attempt:       number;           // reconnect attempt, while reconnecting
+  room:          { roomId: string; userName: string } | null;   // the room we're in
+  prefill:       { roomId: string; userName: string };          // from the invite link / last visit
   onJoin:        (roomId: string, userName: string) => void;
   onLeave:       () => void;
   faultConfig:   FaultConfig;
   onFaultChange: (config: FaultConfig) => void;
 }
 
-export default function RoomPanel({ status, users, unsent, attempt, onJoin, onLeave, faultConfig, onFaultChange }: RoomPanelProps) {
+export default function RoomPanel({ status, users, unsent, attempt, room, prefill, onJoin, onLeave, faultConfig, onFaultChange }: RoomPanelProps) {
   const [roomId,   setRoomId]   = useState('');
   const [userName, setUserName] = useState('');
+  const [copied,   setCopied]   = useState(false);
+  useEffect(() => {
+    setRoomId(prefill.roomId);
+    setUserName(prefill.userName);
+  }, [prefill]);
+
+  const copyInvite = async () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', room!.roomId);
+    await navigator.clipboard.writeText(url.toString());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const handleJoin = () => {
     if (roomId.trim() && userName.trim()) onJoin(roomId.trim(), userName.trim());
@@ -68,8 +83,15 @@ export default function RoomPanel({ status, users, unsent, attempt, onJoin, onLe
         <>
           <div className="flex flex-col gap-1">
             <p className="text-xs text-gray-400">
-              <span className="font-medium text-white">{roomId}</span>
+              <span className="font-medium text-white">{room?.roomId}</span>
+              {room && <span className="text-gray-500"> as {room.userName}</span>}
             </p>
+            <button
+              className="self-start text-xs text-blue-400 hover:text-blue-300"
+              onClick={copyInvite}
+            >
+              {copied ? 'Link copied ✓' : 'Copy invite link'}
+            </button>
             {status === 'reconnecting' ? (
               <p className="text-xs text-yellow-400">
                 {statusLabel[status]} (attempt {attempt}) — edits are kept

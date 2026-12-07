@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
 import InstructionsPanel from '@/components/InstructionsPanel';
@@ -29,6 +29,15 @@ function tabKey(): string {
     sessionStorage.setItem('dce-client-key', key);
   }
   return key;
+}
+
+// The room lives in the address bar (?room=…) and the name in localStorage,
+// so a reload rejoins automatically and the address doubles as an invite link.
+const NAME_KEY = 'dce-name';
+function setRoomInUrl(roomId: string | null) {
+  const url = new URL(window.location.href);
+  if (roomId) url.searchParams.set('room', roomId); else url.searchParams.delete('room');
+  window.history.replaceState(null, '', url);
 }
 
 export default function Home() {
@@ -60,6 +69,29 @@ export default function Home() {
   const [room, setRoom] = useState<{ roomId: string; userName: string } | null>(null);
   const [panelGeneration, setPanelGeneration] = useState(0);
   const [panelReset, setPanelReset] = useState(false);
+  const handleJoin = (roomId: string, userName: string) => {
+    join(roomId, userName);
+    setRoom({ roomId, userName });
+    localStorage.setItem(NAME_KEY, userName);
+    setRoomInUrl(roomId);
+  };
+  const handleLeave = () => {
+    leave();
+    setRoom(null);
+    setRoomInUrl(null);
+  };
+
+  // On load: rejoin if the address names a room and we know the user's name;
+  // with only a room (an invite link), prefill it and let them type a name.
+  const [prefill, setPrefill] = useState({ roomId: '', userName: '' });
+  useEffect(() => {
+    const roomId = new URLSearchParams(window.location.search).get('room')?.trim() ?? '';
+    const userName = localStorage.getItem(NAME_KEY) ?? '';
+    setPrefill({ roomId, userName });
+    if (roomId && userName) handleJoin(roomId, userName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleRejected = () => {
     setPanelGeneration((g) => g + 1);
     setPanelReset(true);
@@ -95,8 +127,10 @@ export default function Home() {
           users={users}
           unsent={unsent}
           attempt={attempt}
-          onJoin={(roomId, userName) => { join(roomId, userName); setRoom({ roomId, userName }); }}
-          onLeave={() => { leave(); setRoom(null); }}
+          room={room}
+          prefill={prefill}
+          onJoin={handleJoin}
+          onLeave={handleLeave}
           faultConfig={config}
           onFaultChange={setConfig}
         />
