@@ -18,7 +18,7 @@ import cors from 'cors';
 import { createServer } from 'http';
 import { randomUUID } from 'crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import { RGADoc, SEED_TEXT, type RemoteEditMessage, type ServerMessage } from '@dce/shared';
+import { RGADoc, seedFor, type RemoteEditMessage, type RoomAccess, type ServerMessage } from '@dce/shared';
 import { parseClientMessage } from './validate';
 
 const app = express();
@@ -32,7 +32,9 @@ app.get('/health', (_req, res) => {
 // --- room state ---
 
 // `id` is unique per connection; names are display-only and may repeat.
-interface ClientInfo { id: string; userName: string; roomId: string | null }
+// `clientKey` is stable across reconnects (sent by the client), so ownership
+// survives a dropped connection; it falls back to `id` for old clients.
+interface ClientInfo { id: string; userName: string; roomId: string | null; clientKey: string }
 
 // WeakMap keyed by WebSocket instance — when a socket is garbage collected
 // after closing, its entry is automatically released without manual cleanup.
@@ -48,6 +50,18 @@ const rooms = new Map<string, Set<WebSocket>>();
 // after an idle room was dropped — and clients that see it change push their
 // replicas back, so the document is rebuilt either way.
 const roomEpoch = new Map<string, string>();
+
+// Who may edit: the first person to open a room owns it and can lock it, so
+// that only their edits are accepted. Locking is plain access control on the
+// server; it is not merged like the text. An edit already in flight when the
+// lock lands is refused, and its sender resets to the server's copy.
+interface Access { ownerKey: string; ownerName: string; locked: boolean }
+const roomAccess = new Map<string, Access>();
+
+function accessFor(roomId: string, info: ClientInfo): RoomAccess {
+  const a = roomAccess.get(roomId)!;
+  return { owner: a.ownerName, isOwner: a.ownerKey === info.clientKey, locked: a.locked };
+}
 
 // A room nobody has been in for this long is dropped to free memory.
 const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS ?? 60 * 60 * 1000);
@@ -92,7 +106,7 @@ function broadcast(room: Set<WebSocket>, msg: ServerMessage, exclude?: WebSocket
 
 /** Forgets everything about a room. */
 function dropRoom(roomId: string) {
-  for (const m of [roomDoc, roomSeq, roomLog, roomSeen, roomEpoch, roomExpiry]) m.delete(roomId);
+  for (const m of [roomDoc, roomSeq, roomLog, roomSeen, roomEpoch, roomExpiry, roomAccess]) m.delete(roomId);
   console.log(`[room] ${roomId} dropped after ${ROOM_TTL_MS / 1000}s idle`);
 }
 
@@ -141,7 +155,8 @@ const pinger = setInterval(() => {
 wss.on('close', () => clearInterval(pinger));
 
 wss.on('connection', (ws) => {
-  clientInfo.set(ws, { id: randomUUID(), userName: '', roomId: null });
+  const id = randomUUID();
+  clientInfo.set(ws, { id, userName: '', roomId: null, clientKey: id });
   alive.set(ws, true);
   ws.on('pong', () => alive.set(ws, true));
   // Protocol errors (oversized or malformed frames) are emitted here; without
@@ -165,16 +180,18 @@ wss.on('connection', (ws) => {
         const info = clientInfo.get(ws)!;
         info.userName = msg.userName;
         info.roomId   = msg.roomId;
+        info.clientKey = msg.clientKey ?? info.id;
 
         clearTimeout(roomExpiry.get(msg.roomId));
         roomExpiry.delete(msg.roomId);
         if (!rooms.has(msg.roomId)) rooms.set(msg.roomId, new Set());
         if (!roomDoc.has(msg.roomId)) {
           roomEpoch.set(msg.roomId, randomUUID());
-          roomDoc.set(msg.roomId, new RGADoc('server', SEED_TEXT));
+          roomDoc.set(msg.roomId, new RGADoc('server', seedFor(msg.roomId)));
           roomSeq.set(msg.roomId, 0);
           roomLog.set(msg.roomId, []);
           roomSeen.set(msg.roomId, new Map());
+          roomAccess.set(msg.roomId, { ownerKey: info.clientKey, ownerName: msg.userName, locked: false });
         }
         const room = rooms.get(msg.roomId)!;
         room.add(ws);
@@ -190,6 +207,7 @@ wss.on('connection', (ws) => {
         const snapshot = roomDoc.get(msg.roomId)!.snapshot();
         ws.send(JSON.stringify({
           type: 'room_state', users, seqNum, snapshot, serverEpoch: roomEpoch.get(msg.roomId)!,
+          access: accessFor(msg.roomId, info),
         } satisfies ServerMessage));
 
         // Notify existing members that a new user has arrived.
@@ -210,6 +228,11 @@ wss.on('connection', (ws) => {
             // Duplicate (a resend whose ack was lost, or a network duplicate):
             // don't sequence or broadcast again, just re-acknowledge.
             ws.send(JSON.stringify({ type: 'ack', opId: msg.opId, seqNum: prior } satisfies ServerMessage));
+            return;
+          }
+
+          if (!accessFor(info.roomId, info).isOwner && roomAccess.get(info.roomId)!.locked) {
+            ws.send(JSON.stringify({ type: 'rejected', opId: msg.opId } satisfies ServerMessage));
             return;
           }
 
@@ -242,6 +265,15 @@ wss.on('connection', (ws) => {
           if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
           ws.send(JSON.stringify({ type: 'ack', opId: msg.opId, seqNum: seq } satisfies ServerMessage));
         }
+      }
+
+      if (msg.type === 'set_lock') {
+        const info = clientInfo.get(ws)!;
+        const room = info.roomId ? rooms.get(info.roomId) : undefined;
+        if (!room || !accessFor(info.roomId!, info).isOwner) return;
+        roomAccess.get(info.roomId!)!.locked = msg.locked;
+        broadcast(room, { type: 'lock_state', locked: msg.locked });
+        console.log(`[room] ${info.roomId} ${msg.locked ? 'locked' : 'unlocked'} by ${info.userName}`);
       }
 
       // Catch-up: replay from the log if it still covers everything after

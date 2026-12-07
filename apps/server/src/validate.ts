@@ -9,9 +9,10 @@
 import type { CharId, ClientMessage, Op } from '@dce/shared';
 
 export const LIMITS = {
-  roomId: 100,          // characters
+  roomId: 120,          // characters (100 typed + a suffix like #instructions)
   userName: 50,
   opId: 100,
+  clientKey: 100,
   siteId: 100,
   opsPerMessage: 200_000,   // a full-document restore after a server restart is one message
 };
@@ -39,12 +40,15 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
   switch (m.type) {
     case 'join':
-      return isStr(m.roomId, LIMITS.roomId) && isStr(m.userName, LIMITS.userName)
-        ? { type: 'join', roomId: m.roomId, userName: m.userName } : null;
+      if (!isStr(m.roomId, LIMITS.roomId) || !isStr(m.userName, LIMITS.userName)) return null;
+      if (m.clientKey !== undefined && !isStr(m.clientKey, LIMITS.clientKey)) return null;
+      return { type: 'join', roomId: m.roomId, userName: m.userName, ...(m.clientKey ? { clientKey: m.clientKey } : {}) };
     case 'edit':
       return isStr(m.opId, LIMITS.opId) && Array.isArray(m.ops) &&
         m.ops.length <= LIMITS.opsPerMessage && m.ops.every(isOp)
         ? { type: 'edit', opId: m.opId, ops: m.ops } : null;
+    case 'set_lock':
+      return typeof m.locked === 'boolean' ? { type: 'set_lock', locked: m.locked } : null;
     case 'sync_request':
       return isCount(m.fromSeq) ? { type: 'sync_request', fromSeq: m.fromSeq } : null;
     case 'leave':

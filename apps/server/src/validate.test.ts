@@ -15,6 +15,8 @@ test('accepts every message a real client sends', () => {
   assert.ok(parse({ type: 'sync_request', fromSeq: 0 }));
   assert.ok(parse({ type: 'ping' }));
   assert.ok(parse({ type: 'leave' }));
+  assert.deepEqual(parse({ type: 'join', roomId: 'r', userName: 'a', clientKey: 'k1' }), { type: 'join', roomId: 'r', userName: 'a', clientKey: 'k1' });
+  assert.deepEqual(parse({ type: 'set_lock', locked: true }), { type: 'set_lock', locked: true });
 });
 
 test('drops extra fields instead of passing them on', () => {
@@ -31,6 +33,8 @@ test('rejects malformed or unknown messages', () => {
   assert.equal(parse({ type: 'sync_request', fromSeq: -1 }), null);
   assert.equal(parse({ type: 'sync_request', fromSeq: 1.5 }), null);
   assert.equal(parse({ type: 'sync_request' }), null);
+  assert.equal(parse({ type: 'set_lock', locked: 'yes' }), null);
+  assert.equal(parse({ type: 'join', roomId: 'r', userName: 'a', clientKey: 5 }), null);
 });
 
 test('rejects edits with bad ops, so they never reach the server replica', () => {
