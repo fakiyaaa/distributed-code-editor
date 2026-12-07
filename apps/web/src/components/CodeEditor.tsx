@@ -8,6 +8,8 @@ interface CodeEditorProps {
   onLocalOps: (ops: Op[]) => void;                   // called with ops to broadcast
   onReady: (applyRemote: (changes: EditorChange[]) => void) => void;
   language?: string;
+  readOnly?: boolean;
+  compact?: boolean;                                 // prose layout: no line numbers, wrapped lines
 }
 
 /**
@@ -18,7 +20,7 @@ interface CodeEditorProps {
  * Deliberately uncontrolled (no `value` prop): the CRDT, not React state, is
  * the source of truth for the text.
  */
-export default function CodeEditor({ doc, onLocalOps, onReady, language = 'typescript' }: CodeEditorProps) {
+export default function CodeEditor({ doc, onLocalOps, onReady, language = 'typescript', readOnly = false, compact = false }: CodeEditorProps) {
   const handleMount: OnMount = (editor, monaco) => {
     const model = editor.getModel()!;
     // Force \n line endings so offsets match the CRDT on every OS.
@@ -73,6 +75,8 @@ export default function CodeEditor({ doc, onLocalOps, onReady, language = 'types
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
         tabSize: 2,
+        readOnly,
+        ...(compact && { lineNumbers: 'off' as const, wordWrap: 'on' as const, folding: false, glyphMargin: false, lineDecorationsWidth: 8 }),
       }}
     />
   );

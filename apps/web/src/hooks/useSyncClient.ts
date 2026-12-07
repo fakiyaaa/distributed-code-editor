@@ -15,13 +15,17 @@ export type RoomStatus = SyncClient['status'];
  * @param doc - This tab's CRDT replica.
  * @param onRemoteChanges - Called with visible changes from remote ops, for the editor.
  * @param injectFault - Optional fault injector applied to messages in both directions.
- * @returns status, user list, unsent batch count, reconnect attempt, and join/leave/sendEdit.
+ * @param options - clientKey (stable id, identifies the room owner) and onRejected
+ *   (an edit was refused because the room is locked).
+ * @returns status, user list, unsent batch count, reconnect attempt, access
+ *   (owner / lock), and join/leave/sendEdit/setLock.
  */
 export function useSyncClient(
   wsUrl: string,
   doc: RGADoc,
   onRemoteChanges?: (changes: EditorChange[]) => void,
   injectFault?: FaultInjector,
+  options: { clientKey?: string; onRejected?: () => void } = {},
 ) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
@@ -30,6 +34,8 @@ export function useSyncClient(
   onRemoteChangesRef.current = onRemoteChanges;
   const injectFaultRef = useRef(injectFault);
   injectFaultRef.current = injectFault;
+  const onRejectedRef = useRef(options.onRejected);
+  onRejectedRef.current = options.onRejected;
 
   const clientRef = useRef<SyncClient | null>(null);
   if (!clientRef.current) {
@@ -40,6 +46,8 @@ export function useSyncClient(
       onRemoteChanges: (changes) => onRemoteChangesRef.current?.(changes),
       onStateChange: rerender,
       injectFault: (deliver) => (injectFaultRef.current ?? ((d) => d()))(deliver),
+      clientKey: options.clientKey,
+      onRejected: () => onRejectedRef.current?.(),
     });
   }
   const client = clientRef.current;
@@ -65,6 +73,8 @@ export function useSyncClient(
     users:    client.users,
     unsent:   client.unsent,
     attempt:  client.attempt,
+    access:   client.access,
+    setLock:  (locked: boolean) => client.setLock(locked),
     join:     (roomId: string, userName: string) => client.join(roomId, userName),
     leave:    () => client.leave(),
     sendEdit: client.sendEdit.bind(client),

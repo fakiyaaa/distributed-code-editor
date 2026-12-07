@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import RoomPanel from '@/components/RoomPanel';
+import InstructionsPanel from '@/components/InstructionsPanel';
 import { useSyncClient } from '@/hooks/useSyncClient';
 import { useFaultSimulator } from '@/hooks/useFaultSimulator';
 import { RGADoc, SEED_TEXT, type EditorChange } from '@dce/shared';
@@ -17,6 +18,18 @@ const CodeEditor = dynamic(() => import('@/components/CodeEditor'), {
 });
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:3001';
+
+// Stable id for this tab, kept across reloads (sessionStorage is per tab, so
+// two tabs act as two people). The server uses it to recognise a room's owner.
+function tabKey(): string {
+  if (typeof window === 'undefined') return '';
+  let key = sessionStorage.getItem('dce-client-key');
+  if (!key) {
+    key = crypto.randomUUID();
+    sessionStorage.setItem('dce-client-key', key);
+  }
+  return key;
+}
 
 export default function Home() {
   // This tab's replica of the document. Every replica (tabs, server, bots)
@@ -36,9 +49,22 @@ export default function Home() {
   // dropped edits are recovered by retransmission.
   const { injectFault, config, setConfig } = useFaultSimulator();
 
+  const [clientKey] = useState(tabKey);
   const { status, users, unsent, attempt, join, leave, sendEdit } = useSyncClient(
-    WS_URL, doc, (changes) => applyToEditorRef.current?.(changes), injectFault,
+    WS_URL, doc, (changes) => applyToEditorRef.current?.(changes), injectFault, { clientKey },
   );
+
+  // The instructions panel joins the same room's companion room. If one of
+  // its edits is refused (it arrived after the lock), the panel is remounted
+  // with a fresh replica, which loads the server's copy.
+  const [room, setRoom] = useState<{ roomId: string; userName: string } | null>(null);
+  const [panelGeneration, setPanelGeneration] = useState(0);
+  const [panelReset, setPanelReset] = useState(false);
+  const handleRejected = () => {
+    setPanelGeneration((g) => g + 1);
+    setPanelReset(true);
+    setTimeout(() => setPanelReset(false), 6000);
+  };
 
   return (
     <div className="flex h-screen flex-col bg-gray-900 text-white">
@@ -48,6 +74,15 @@ export default function Home() {
         </span>
       </header>
       <div className="flex flex-1 overflow-hidden">
+        <InstructionsPanel
+          key={panelGeneration}
+          wsUrl={WS_URL}
+          room={room}
+          clientKey={clientKey}
+          injectFault={injectFault}
+          onRejected={handleRejected}
+          reset={panelReset}
+        />
         <main className="flex-1 overflow-hidden">
           <CodeEditor
             doc={doc}
@@ -60,8 +95,8 @@ export default function Home() {
           users={users}
           unsent={unsent}
           attempt={attempt}
-          onJoin={join}
-          onLeave={leave}
+          onJoin={(roomId, userName) => { join(roomId, userName); setRoom({ roomId, userName }); }}
+          onLeave={() => { leave(); setRoom(null); }}
           faultConfig={config}
           onFaultChange={setConfig}
         />
