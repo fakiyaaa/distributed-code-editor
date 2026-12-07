@@ -23,7 +23,13 @@ export interface JoinMessage {
   type: 'join';
   roomId: string;
   userName: string;
+  // Stable random id for this browser (kept across reconnects and reloads,
+  // unlike the per-connection user id). Identifies the room's owner.
+  clientKey?: string;
 }
+
+// Owner only: closes (or reopens) the room for edits by everyone else.
+export interface SetLockMessage { type: 'set_lock'; locked: boolean }
 
 export interface LeaveMessage { type: 'leave' }
 
@@ -38,7 +44,7 @@ export interface SyncRequestMessage { type: 'sync_request'; fromSeq: number }
 
 // Discriminated union — narrow with msg.type === '...'
 export type ClientMessage =
-  | JoinMessage | LeaveMessage | EditMessage | SyncRequestMessage | PingMessage;
+  | JoinMessage | LeaveMessage | EditMessage | SyncRequestMessage | PingMessage | SetLockMessage;
 
 // ---- Server → Client ------------------------------------------------
 
@@ -48,7 +54,23 @@ export interface RoomStateMessage {
   seqNum: number;   // current sequence position in the room
   snapshot: Op[];   // the full document as of seqNum (see RGADoc.snapshot)
   serverEpoch: string; // random per room incarnation; a change means the server lost the room (restart or idle cleanup)
+  access: RoomAccess;
 }
+
+// Who may edit. The first person to open a room owns it; while it is locked,
+// only the owner's edits are accepted.
+export interface RoomAccess {
+  owner: string;      // owner's display name
+  isOwner: boolean;   // whether the receiving client is the owner
+  locked: boolean;
+}
+
+// Broadcast when the owner locks or unlocks the room.
+export interface LockStateMessage { type: 'lock_state'; locked: boolean }
+
+// Reply to an edit the server refused because the room is locked. The sender
+// already applied it locally, so its replica must be reset to the server's.
+export interface RejectedMessage { type: 'rejected'; opId: string }
 
 export interface UserJoinedMessage { type: 'user_joined'; user: User }
 export interface UserLeftMessage   { type: 'user_left';   userId: string }
@@ -84,7 +106,9 @@ export type ServerMessage =
   | UserJoinedMessage
   | UserLeftMessage
   | RemoteEditMessage
-  | PongMessage;
+  | PongMessage
+  | LockStateMessage
+  | RejectedMessage;
 
 // CRDT implementation (runtime code, not just types)
 export * from './crdt';

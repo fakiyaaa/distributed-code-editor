@@ -46,7 +46,10 @@ function setup(opts: Partial<SyncClientOptions> = {}) {
   /** Opens the latest socket and answers its join as the server would. */
   const accept = (seqNum = 0, serverEpoch = 'e1', snapshot = new RGADoc('server', 'ab').snapshot()) => {
     last().open();
-    last().deliver({ type: 'room_state', users: [{ id: '1', name: 'me' }], seqNum, snapshot, serverEpoch });
+    last().deliver({
+      type: 'room_state', users: [{ id: '1', name: 'me' }], seqNum, snapshot, serverEpoch,
+      access: { owner: 'me', isOwner: true, locked: false },
+    });
   };
   return { client, doc, sockets, last, accept, remote };
 }
@@ -141,6 +144,30 @@ test('pushes its whole replica back when the room epoch changes', async () => {
   const rebuilt = new RGADoc('server', '');
   rebuilt.applyRemote(restore.ops);
   assert.equal(rebuilt.toString(), doc.toString());
+  client.destroy();
+});
+
+test('tracks the lock and sends set_lock', () => {
+  const { client, last, accept } = setup();
+  client.join('room', 'me'); accept();
+  client.setLock(true);
+  assert.deepEqual(last().of('set_lock'), [{ type: 'set_lock', locked: true }]);
+  last().deliver({ type: 'lock_state', locked: true });
+  assert.equal(client.access.locked, true);
+  client.destroy();
+});
+
+test('a rejected edit stops being resent and is reported', async () => {
+  let rejected = 0;
+  const { client, doc, last, accept } = setup({ onRejected: () => rejected++ });
+  client.join('room', 'me'); accept();
+  client.sendEdit(doc.localInsert(0, 'late'));
+  last().deliver({ type: 'rejected', opId: last().of('edit')[0].opId });
+  assert.equal(client.unsent, 0);
+  assert.equal(rejected, 1);
+  const count = last().of('edit').length;
+  await sleep(100);
+  assert.equal(last().of('edit').length, count);
   client.destroy();
 });
 

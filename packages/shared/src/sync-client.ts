@@ -16,7 +16,7 @@
  */
 
 import type { EditorChange, Op, RGADoc } from './crdt';
-import type { ClientMessage, ServerMessage, User } from './index';
+import type { ClientMessage, RoomAccess, ServerMessage, User } from './index';
 import { Outbox, type OutboxOptions } from './outbox';
 import { Backoff } from './backoff';
 import { SeqTracker } from './seq-tracker';
@@ -42,11 +42,16 @@ export interface SyncClientOptions {
   reconnectMaxMs?: number;
   /** Silence (or a pending connect) longer than this means the link is dead. */
   deadAfterMs?: number;
+  /** Stable id for this client across reconnects; identifies a room's owner. */
+  clientKey?: string;
+  /** An edit was refused (room locked): the local replica no longer matches. */
+  onRejected?: () => void;
 }
 
 export class SyncClient {
   status: SyncStatus = 'idle';
   users: User[] = [];
+  access: RoomAccess = { owner: '', isOwner: false, locked: false };
 
   private ws: SocketLike | null = null;
   private joined = false;
@@ -96,7 +101,8 @@ export class SyncClient {
     const ws = this.opts.createSocket(this.opts.url);
     this.ws = ws;
     this.lastHeardAt = Date.now();
-    ws.onopen = () => this.sendRaw(ws, { type: 'join', roomId, userName });
+    const { clientKey } = this.opts;
+    ws.onopen = () => this.sendRaw(ws, { type: 'join', roomId, userName, clientKey });
     ws.onmessage = (ev) => {
       if (ws !== this.ws) return;              // stale socket from an earlier join
       this.receive(JSON.parse(String(ev.data)) as ServerMessage);
@@ -123,6 +129,11 @@ export class SyncClient {
     this.tick();
   }
 
+  /** Owner only: lock or unlock the room for everyone else. */
+  setLock(locked: boolean): void {
+    if (this.ws?.readyState === OPEN && this.joined) this.sendRaw(this.ws, { type: 'set_lock', locked });
+  }
+
   /** Stops all timers and closes the connection without notifying the server. */
   destroy(): void {
     this.wanted = null;
@@ -141,6 +152,7 @@ export class SyncClient {
         this.applyRemote(msg.snapshot, '');
         this.tracker.reset(msg.seqNum);
         this.users = msg.users;
+        this.access = msg.access;
         this.joined = true;
         this.backoff.reset();
         if (this.serverEpoch !== null && msg.serverEpoch !== this.serverEpoch) {
@@ -156,6 +168,10 @@ export class SyncClient {
         return;
       case 'user_joined':
         this.users = [...this.users, msg.user];
+        this.opts.onStateChange?.();
+        return;
+      case 'lock_state':
+        this.access = { ...this.access, locked: msg.locked };
         this.opts.onStateChange?.();
         return;
       case 'user_left':
@@ -182,6 +198,11 @@ export class SyncClient {
     } else if (msg.type === 'sync_response') {
       this.applyRemote(msg.ops, '');
       this.tracker.coveredUpTo(msg.seqNum, now);
+    } else if (msg.type === 'rejected') {
+      // Stop resending it; the owner of the replica decides how to recover.
+      this.outbox.ack(msg.opId);
+      this.opts.onStateChange?.();
+      this.opts.onRejected?.();
     } else if (msg.type === 'pong') {
       this.tracker.heardOf(msg.seqNum, now);
     }
