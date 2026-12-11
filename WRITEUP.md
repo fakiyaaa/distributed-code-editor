@@ -26,7 +26,9 @@ Each letter gets its own permanent ID. Alice's edit doesn't say "put `A` at posi
 
 Both letters want the same spot, so there's a rule: the bigger ID goes first. Here the numbers tie, so we compare names, and `bob` comes after `alice` in the alphabet. Alice and Bob each apply the rule on their own and get the same result.
 
-The number is a **Lamport clock**. It isn't a real clock, because two laptops never agree exactly on the time. It's a counter that goes up as edits happen.
+The number comes from a **Lamport clock**, a counter in each tab. When Alice receives an edit, she raises her counter to at least the number in that edit. She increments it before inserting each new letter. That gives her next letter a higher number than any she has seen, even if her laptop clock is wrong.
+
+What if Bob deletes the `C` just before Alice's `A` arrives? His editor hides the `C` but keeps its ID as a **tombstone**. Alice's letter still has a place to go.
 
 Data that can be merged like this, in any order, is called a **CRDT** (conflict-free replicated data type).
 
@@ -42,11 +44,15 @@ Look at it from Alice's side. Both times, she hears nothing. She can't tell whet
 
 So she sends it again, and the server ignores anything it already has. When doing something twice is the same as doing it once, it's called **idempotent**, and it makes retrying safe.
 
+What if Bob misses the last edit and nobody types again? The server numbers each batch of edits. Periodic messages called **heartbeats** tell Bob the latest number so his editor can spot the gap and ask for the missing edits.
+
 ## What if the server crashes?
 
 The server keeps everything in memory, so a crash wipes it clean.
 
-Luckily, everyone in the room has a full copy of the document. When they reconnect, they notice the server has forgotten the room and send their copies back. Five people might send the same document at once, but that's fine, because repeats are ignored.
+Luckily, everyone in the room has a full copy of the document. Each time the server creates a room, it gives it a new ID called an **epoch**. When tabs reconnect and see a different epoch, they send their copies back. Five people might send the same document at once, but that's fine, because repeats are ignored.
+
+Suppose Alice closes her tab after the server confirms her edit, but the server crashes before Bob receives it. Nobody has that edit anymore. An acknowledgment tells Alice the server received her edit. It doesn't mean the edit was saved to disk.
 
 Meanwhile, everyone can keep typing. That's a choice. The **CAP theorem** says that when a network splits, you have to pick:
 

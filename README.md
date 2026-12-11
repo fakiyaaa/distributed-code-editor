@@ -31,7 +31,7 @@ copies are identical.
 ```bash
 git clone https://github.com/fakiyaaa/distributed-code-editor.git
 cd distributed-code-editor
-npm install
+npm ci
 npm run dev
 ```
 
@@ -69,7 +69,7 @@ npm run demo                   # 5 bots
 npm run demo -- --count 10     # up to 10 bots
 ```
 
-It takes a little over a minute and needs nothing else running.
+It takes a little over a minute and starts its own server and proxy on ports 3101 and 4101.
 
 | Time | What happens |
 |---|---|
@@ -135,8 +135,7 @@ partition everyone can keep typing, so copies may temporarily differ; once the
 partition heals they converge (*strong eventual consistency*).
 
 The room lock is the exception: merging can't decide who is *allowed* to edit, so
-the server has the final say. An edit that reaches the server after the lock is
-rejected.
+the server has the final say. While locked, the server rejects edits from anyone except the owner.
 
 ---
 
@@ -167,6 +166,7 @@ real client code.
   other's edits until it returns.
 - **Memory only.** Nothing is saved to disk. If the server restarts while nobody
   is in a room, that room's document is lost. Rooms empty for an hour are dropped.
+  Closing the last tab with a particular edit can lose it if the server also loses its copy.
 - **Unsent edits live in the tab.** Reloading or closing it while offline loses
   anything the server hasn't received.
 - **Deleted characters are never removed.** The CRDT keeps them as tombstones, so
