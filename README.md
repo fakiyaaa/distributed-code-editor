@@ -11,6 +11,10 @@ replicated data type), so typing is instant and keeps working offline. The rest
 of the project is about getting every edit to every copy over an unreliable
 network, and proving that it works.
 
+**[Try the live demo](https://distributed-code-editor-75pu.vercel.app)** (hosted on
+Vercel, no install needed). The server sleeps when idle, so the first connection
+can take up to a minute.
+
 **See it survive failures:** `npm run demo` runs five bots that type into one
 document while a chaos proxy breaks their network, then checks that all five
 copies are identical.
