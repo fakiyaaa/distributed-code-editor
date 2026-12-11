@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="system-ui,-apple-system,Segoe UI,sans-serif" role="img" aria-label="Alice and Bob each insert a letter after C. After exchanging edits, both see CUAT."><rect width="760" height="400" rx="10" fill="#fff"/><defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563eb"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker></defs>
+<rect x="290" y="24" width="180" height="62" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="380" y="48" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">Both start with</text>
+<text x="380" y="73" font-size="20" font-weight="700" fill="#0f172a" text-anchor="middle">CT</text>
+<line x1="380" y1="86" x2="190" y2="130" stroke="#64748b" stroke-width="2" marker-end="url(#g)" />
+<rect x="70" y="132" width="240" height="78" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="190" y="164" font-size="16" font-weight="600" fill="#0f172a" text-anchor="middle">Alice adds A after C</text>
+<text x="190" y="191" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">ID: 3, alice</text>
+<line x1="190" y1="210" x2="190" y2="282" stroke="#64748b" stroke-width="2" marker-end="url(#g)" />
+<text x="202" y="250" font-size="14" font-weight="400" fill="#475569" text-anchor="start">Bob’s U arrives</text>
+<rect x="70" y="284" width="240" height="62" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="190" y="308" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">Alice sees</text>
+<text x="190" y="334" font-size="20" font-weight="700" fill="#0f172a" text-anchor="middle">CUAT</text>
+<line x1="380" y1="86" x2="570" y2="130" stroke="#64748b" stroke-width="2" marker-end="url(#g)" />
+<rect x="450" y="132" width="240" height="78" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="570" y="164" font-size="16" font-weight="600" fill="#0f172a" text-anchor="middle">Bob adds U after C</text>
+<text x="570" y="191" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">ID: 3, bob</text>
+<line x1="570" y1="210" x2="570" y2="282" stroke="#64748b" stroke-width="2" marker-end="url(#g)" />
+<text x="582" y="250" font-size="14" font-weight="400" fill="#475569" text-anchor="start">Alice’s A arrives</text>
+<rect x="450" y="284" width="240" height="62" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="570" y="308" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">Bob sees</text>
+<text x="570" y="334" font-size="20" font-weight="700" fill="#0f172a" text-anchor="middle">CUAT</text>
+<text x="380" y="378" font-size="15" font-weight="600" fill="#15803d" text-anchor="middle">Same letters, same order, on both screens</text>
+</svg>

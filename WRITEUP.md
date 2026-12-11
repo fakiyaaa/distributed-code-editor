@@ -22,13 +22,7 @@ So I stopped sending whole documents and started sending single letters.
 
 Each letter gets its own permanent ID. Alice's edit doesn't say "put `A` at position 1", because positions change while other people type. It says "put `A` after this exact `C`".
 
-```mermaid
-flowchart TB
-    S["Both start with CT"] --> A["Alice adds A after C<br/>ID: 3, alice"]
-    S --> B["Bob adds U after C<br/>ID: 3, bob"]
-    A -->|"gets Bob's U"| R1["Alice sees CUAT"]
-    B -->|"gets Alice's A"| R2["Bob sees CUAT"]
-```
+![Alice and Bob each add a letter after C. After they exchange edits, both see CUAT.](docs/merge.svg)
 
 Both letters want the same spot, so there's a rule: the bigger ID goes first. Here the numbers tie, so we compare names, and `bob` comes after `alice` in the alphabet. Alice and Bob each apply the rule on their own and get the same result.
 
@@ -42,19 +36,7 @@ Yes, `CUAT` is nonsense. A CRDT can't guess what you meant. It only promises tha
 
 Networks lose messages. So Alice's editor keeps sending an edit until the server says "got it".
 
-```mermaid
-sequenceDiagram
-    participant A as Alice
-    participant S as Server
-    A-xS: Add A (lost)
-    Note over A: No answer. Try again.
-    A->>S: Add A
-    S--xA: Got it (lost)
-    Note over A: No answer. Try again.
-    A->>S: Add A
-    Note over S: I already have that one.
-    S->>A: Got it
-```
+![Alice sends an edit and it is lost. She sends it again, but the answer is lost. She sends it a third time; the server already has it and answers.](docs/retry.svg)
 
 Look at it from Alice's side. Both times, she hears nothing. She can't tell whether her edit was lost or the answer was. (This is the famous **Two Generals Problem**.)
 
