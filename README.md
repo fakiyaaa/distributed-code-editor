@@ -15,6 +15,9 @@ network, and proving that it works.
 Vercel, no install needed). The server sleeps when idle, so the first connection
 can take up to a minute.
 
+**[Read the write-up](WRITEUP.md)** for how it works, explained for newcomers to
+distributed systems.
+
 **See it survive failures:** `npm run demo` runs five bots that type into one
 document while a chaos proxy breaks their network, then checks that all five
 copies are identical.

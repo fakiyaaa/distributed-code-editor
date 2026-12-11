@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 385" font-family="system-ui,-apple-system,Segoe UI,sans-serif" role="img" aria-label="Number of different document versions among five bots over time: one at first, up to five while the network is faulty, one again by 54 seconds">
+<rect width="760" height="385" rx="10" fill="#fff"/>
+<text x="60" y="34" font-size="18" font-weight="600" fill="#0f172a">Different versions of the document among 5 bots</text>
+<rect x="60.0" y="62" width="81.6" height="238" fill="#f1f5f9"/><text x="100.8" y="80" text-anchor="middle" font-size="12" fill="#475569">Clean</text>
+<rect x="141.6" y="62" width="122.4" height="238" fill="#fef3c7"/><text x="202.8" y="80" text-anchor="middle" font-size="12" fill="#475569">Lossy</text>
+<rect x="264.0" y="62" width="153.0" height="238" fill="#fee2e2"/><text x="340.5" y="80" text-anchor="middle" font-size="12" fill="#475569">Partition + lossy</text>
+<rect x="417.0" y="62" width="153.0" height="238" fill="#fef3c7"/><text x="493.5" y="80" text-anchor="middle" font-size="12" fill="#475569">Lossy, then 2 kills (42s)</text>
+<rect x="570.0" y="62" width="163.2" height="238" fill="#f1f5f9"/><text x="651.6" y="80" text-anchor="middle" font-size="12" fill="#475569">Clean</text>
+<line x1="60" x2="733.2" y1="300" y2="300" stroke="#cbd5e1"/><text x="46" y="304" text-anchor="end" font-size="13" fill="#475569">1</text>
+<line x1="60" x2="733.2" y1="255" y2="255" stroke="#cbd5e1"/><text x="46" y="259" text-anchor="end" font-size="13" fill="#475569">2</text>
+<line x1="60" x2="733.2" y1="210" y2="210" stroke="#cbd5e1"/><text x="46" y="214" text-anchor="end" font-size="13" fill="#475569">3</text>
+<line x1="60" x2="733.2" y1="165" y2="165" stroke="#cbd5e1"/><text x="46" y="169" text-anchor="end" font-size="13" fill="#475569">4</text>
+<line x1="60" x2="733.2" y1="120" y2="120" stroke="#cbd5e1"/><text x="46" y="124" text-anchor="end" font-size="13" fill="#475569">5</text>
+<text x="60.0" y="322" text-anchor="middle" font-size="13" fill="#475569">0s</text>
+<text x="162.0" y="322" text-anchor="middle" font-size="13" fill="#475569">10s</text>
+<text x="264.0" y="322" text-anchor="middle" font-size="13" fill="#475569">20s</text>
+<text x="366.0" y="322" text-anchor="middle" font-size="13" fill="#475569">30s</text>
+<text x="468.0" y="322" text-anchor="middle" font-size="13" fill="#475569">40s</text>
+<text x="570.0" y="322" text-anchor="middle" font-size="13" fill="#475569">50s</text>
+<text x="672.0" y="322" text-anchor="middle" font-size="13" fill="#475569">60s</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" points="80.4,300 100.8,300 121.2,300 141.6,300 162.0,120 182.4,120 202.8,120 223.2,120 243.6,120 264.0,120 284.4,120 304.8,120 325.2,165 345.6,120 366.0,120 386.4,165 406.8,165 427.2,165 447.6,120 468.0,120 488.4,165 508.8,165 529.2,165 549.6,120 570.0,120 590.4,255 610.8,300 631.2,300 651.6,300 672.0,300 692.4,300 712.8,300 733.2,300"/>
+<circle cx="80.4" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="100.8" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="121.2" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="141.6" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="162.0" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="182.4" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="202.8" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="223.2" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="243.6" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="264.0" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="284.4" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="304.8" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="325.2" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="345.6" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="366.0" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="386.4" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="406.8" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="427.2" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="447.6" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="468.0" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="488.4" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="508.8" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="529.2" cy="165" r="3.5" fill="#2563eb"/>
+<circle cx="549.6" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="570.0" cy="120" r="3.5" fill="#2563eb"/>
+<circle cx="590.4" cy="255" r="3.5" fill="#2563eb"/>
+<circle cx="610.8" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="631.2" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="651.6" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="672.0" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="692.4" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="712.8" cy="300" r="3.5" fill="#2563eb"/>
+<circle cx="733.2" cy="300" r="3.5" fill="#2563eb"/>
+<text x="60" y="360" font-size="12" fill="#64748b">One run of npm run demo, sampled every 2 seconds. 1 = all five copies identical.</text></svg>
